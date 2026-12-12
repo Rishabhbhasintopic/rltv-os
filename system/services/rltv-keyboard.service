@@ -1,0 +1,19 @@
+[Unit]
+Description=RL TV OS System-Wide On-Screen Keyboard Service
+After=rltv-backend.service
+Wants=rltv-backend.service
+
+[Service]
+Type=simple
+User=rltv
+Group=input
+WorkingDirectory=/opt/rltv
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/rltv/system/keyboard-service/rltv_keyboard_daemon.py
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

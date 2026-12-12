@@ -1,0 +1,47 @@
+# Build trees, VM disks and local release archives
+/dist/
+/launcher/dist/
+*.iso
+*.qcow2
+*.img
+*.tar.gz
+*.tar.zst
+
+# Dependency directories, caches and logs
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.coverage
+coverage/
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# Deployment state and local secrets. The public OTA verification keys are tracked.
+/ota-server/data/
+/ota-server/keys/*
+!/ota-server/keys/rltv-ota-signing.pub
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Locally provisioned Android packages
+*.apk
+*.apks
+*.xapk
+
+# Local screenshots with TV pairing codes
+/docs/screenshots/v7-0-youtube-clean.png
+/docs/screenshots/v7-1-youtube-vol-hud.png

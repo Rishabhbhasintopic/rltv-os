@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <rect x="12" y="12" width="216" height="216" rx="40" fill="#1c1d21" stroke="#3f3f46" stroke-width="3"/>
+  <circle cx="120" cy="104" r="46" fill="#e4e4e7"/>
+  <text x="120" y="120" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="44" font-weight="700" fill="#ffffff">RL</text>
+  <text x="120" y="190" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="600" fill="#e4e4e7">RL TV</text>
+</svg>

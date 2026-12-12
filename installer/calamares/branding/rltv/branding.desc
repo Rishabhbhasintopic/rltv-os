@@ -1,0 +1,34 @@
+---
+componentName: rltv
+welcomeStyleCalamares: true
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 1024px,640px
+windowPlacement: center
+sidebar: widget
+navigation: widget
+
+strings:
+  productName: "RL TV OS"
+  shortProductName: "RL TV OS"
+  version: "1.0.0 (Trixie)"
+  shortVersion: "1.0.0"
+  versionedName: "RL TV OS 1.0.0 (Rishabh's Lab Television Edition)"
+  shortVersionedName: "RL TV OS 1.0"
+  bootloaderEntryName: "RL TV OS"
+  productUrl: "https://github.com/Rishabhbhasintopic/rltv-os"
+  supportUrl: "https://github.com/Rishabhbhasintopic/rltv-os/issues"
+
+images:
+  productLogo: "rltv-logo.png"
+  productIcon: "rltv-logo.png"
+  productWelcome: "installer-banner.png"
+  productWallpaper: "boot-logo.png"
+
+style:
+  SidebarBackground: "#050811"
+  SidebarText: "#f8fafc"
+  SidebarTextCurrent: "#38bdf8"
+  SidebarBackgroundCurrent: "#0d1323"
+
+slideshow: []

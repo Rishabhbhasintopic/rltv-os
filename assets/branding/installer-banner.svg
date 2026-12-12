@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" width="800" height="220">
+  <rect width="800" height="220" rx="14" fill="#141519" stroke="#27272a" stroke-width="2"/>
+  <text x="48" y="92" font-family="Inter, sans-serif" font-size="42" font-weight="700" fill="#f4f4f5" letter-spacing="1.5">RL TV OS <tspan font-weight="400" fill="#a1a1aa">1.0</tspan></text>
+  <text x="50" y="130" font-family="Inter, sans-serif" font-size="16" font-weight="500" fill="#a1a1aa" letter-spacing="3">RISHABH&apos;S LAB • SYSTEM INSTALLER</text>
+  <text x="50" y="166" font-family="Inter, sans-serif" font-size="14" fill="#71717a">Debian 13 (Trixie) • Intel Core i5-12600K UHD 770 (i915 / iHD VA-API) • Remote-First TV UI</text>
+</svg>

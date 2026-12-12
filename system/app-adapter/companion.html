@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>RLTV Phone Companion</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0a0c14; color: #f4f4f8; padding: 18px; }
+    .wrap { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .card { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 20px; padding: 16px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p.sub { margin: 0; font-size: 12px; color: #9aa0b4; }
+    input, button { font: inherit; border-radius: 14px; border: 1px solid rgba(255,255,255,0.14); padding: 12px 14px; }
+    input { width: 100%; background: rgba(0,0,0,0.35); color: #fff; }
+    button { background: rgba(255,255,255,0.1); color: #fff; font-weight: 600; cursor: pointer; }
+    button.primary { background: #6366f1; border-color: #6366f1; }
+    button:active { transform: scale(0.97); }
+    .row { display: flex; gap: 8px; }
+    .dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 240px; margin: 8px auto; }
+    .dpad .empty { visibility: hidden; }
+    .status { font-size: 12px; color: #a5b4fc; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>RLTV Phone Companion</h1>
+      <p class="sub">Remote control, voice command &amp; YouTube/URL sender on your Wi-Fi</p>
+      <div class="row" style="margin-top:12px">
+        <input id="pin" type="tel" maxlength="4" placeholder="4-digit Pairing PIN (Settings → Connectivity)" />
+      </div>
+      <div class="status" id="status" style="margin-top:8px"></div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:13px;font-weight:700;margin-bottom:8px">Send YouTube / Website URL to TV</div>
+      <div class="row">
+        <input id="castUrl" placeholder="Paste YouTube link or URL..." />
+        <button class="primary" onclick="sendCast()">Play</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:13px;font-weight:700;margin-bottom:8px">Voice / Text Command</div>
+      <div class="row">
+        <input id="voiceCmd" placeholder="e.g. Open Netflix, Set volume to 40%" />
+        <button class="primary" onclick="sendVoice()">Run</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:13px;font-weight:700;margin-bottom:8px">D-Pad Remote</div>
+      <div class="dpad">
+        <div class="empty"></div><button onclick="sendKey('UP')">▲</button><div class="empty"></div>
+        <button onclick="sendKey('LEFT')">◀</button><button class="primary" onclick="sendKey('OK')">OK</button><button onclick="sendKey('RIGHT')">▶</button>
+        <div class="empty"></div><button onclick="sendKey('DOWN')">▼</button><div class="empty"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button style="flex:1" onclick="sendKey('BACK')">Back</button>
+        <button style="flex:1" onclick="sendKey('HOME')">Home</button>
+        <button style="flex:1" onclick="sendKey('MENU')">Controls</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button style="flex:1" onclick="sendKey('VOL_DOWN')">Vol -</button>
+        <button style="flex:1" onclick="sendKey('MUTE')">Mute</button>
+        <button style="flex:1" onclick="sendKey('VOL_UP')">Vol +</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button style="flex:1" onclick="sendKey('PLAY_PAUSE')">Play / Pause</button>
+        <button style="flex:1" onclick="sendKey('POINTER')">Web pointer</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    const pinEl = document.getElementById("pin");
+    const statusEl = document.getElementById("status");
+    pinEl.value = localStorage.getItem("rltv_companion_pin") || "";
+    pinEl.addEventListener("input", () => localStorage.setItem("rltv_companion_pin", pinEl.value.trim()));
+    async function post(path, body) {
+      statusEl.textContent = "Sending...";
+      try {
+        const res = await fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-RLTV-Companion-Pin": pinEl.value.trim() },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        statusEl.textContent = data.message || (data.ok ? "Done" : "Check pairing PIN");
+      } catch (e) { statusEl.textContent = "Connection error"; }
+    }
+    function sendKey(action) { post("/api/companion/action", { kind: "remote", action }); }
+    function sendCast() {
+      const url = document.getElementById("castUrl").value.trim();
+      if (url) post("/api/companion/action", { kind: "cast_url", url });
+    }
+    function sendVoice() {
+      const text = document.getElementById("voiceCmd").value.trim();
+      if (text) post("/api/companion/action", { kind: "voice_command", text });
+    }
+  </script>
+</body>
+</html>

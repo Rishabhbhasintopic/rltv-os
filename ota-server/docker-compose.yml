@@ -1,0 +1,16 @@
+services:
+  rltv-ota-server:
+    build: .
+    container_name: rltv-ota-server
+    restart: unless-stopped
+    environment:
+      RLTV_OTA_DATA_DIR: /data
+      RLTV_OTA_PUBLIC_URL: https://rltvota.rishabhslab.in
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./data:/data
+      - ./keys/rltv-ota-signing.pub:/etc/rltv-ota/signing.pub:ro
+    read_only: false
+    security_opt:
+      - no-new-privileges:true

@@ -1,0 +1,5 @@
+# RL TV OS — USB HID Remote Control & Virtual Keyboard uinput Rules
+KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"
+SUBSYSTEM=="input", KERNEL=="event*", MODE="0660", GROUP="input", TAG+="uaccess"
+# Tag all USB HID keyboards, consumer controls, and IR/RF remote receivers
+SUBSYSTEM=="input", ATTRS{bInterfaceClass}=="03", ENV{RLTV_REMOTE}="1", MODE="0660", GROUP="input"

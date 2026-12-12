@@ -1,0 +1,2 @@
+# Allow low-privilege rltv-ota account to invoke ONLY the verified atomic OTA applier
+rltv-ota ALL=(root) NOPASSWD: /usr/local/sbin/rltv-ota-apply *

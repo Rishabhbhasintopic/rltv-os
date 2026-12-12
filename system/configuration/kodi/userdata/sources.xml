@@ -1,0 +1,36 @@
+<sources>
+  <programs>
+    <default pathversion="1"></default>
+  </programs>
+  <video>
+    <default pathversion="1"></default>
+    <source>
+      <name>RL TV Local Movies</name>
+      <path pathversion="1">/home/rltv/Media/Movies/</path>
+      <allowsharing>true</allowsharing>
+    </source>
+    <source>
+      <name>External USB Storage (/media/rltv)</name>
+      <path pathversion="1">/media/rltv/</path>
+      <allowsharing>true</allowsharing>
+    </source>
+    <source>
+      <name>Home LAN SMB Shares</name>
+      <path pathversion="1">smb://</path>
+      <allowsharing>true</allowsharing>
+    </source>
+  </video>
+  <music>
+    <default pathversion="1"></default>
+    <source>
+      <name>RL TV Local Music</name>
+      <path pathversion="1">/home/rltv/Media/Music/</path>
+      <allowsharing>true</allowsharing>
+    </source>
+    <source>
+      <name>External USB Audio</name>
+      <path pathversion="1">/media/rltv/</path>
+      <allowsharing>true</allowsharing>
+    </source>
+  </music>
+</sources>

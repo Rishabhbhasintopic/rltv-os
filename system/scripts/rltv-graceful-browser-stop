@@ -1,0 +1,305 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+TARGET="${1:---all}"
+REASON="${2:-}"
+if [ -z "${REASON}" ]; then
+    if [ "${TARGET}" = "--all" ]; then
+        REASON="SYSTEM_SHUTDOWN"
+    else
+        REASON="APP_TRANSITION"
+    fi
+fi
+
+LOG_FILE="/var/lib/rltv/auth-diagnostics.log"
+META_FILE="/var/lib/rltv/auth-meta.json"
+PROFILES_ROOT="${RLTV_PROFILES_ROOT:-/home/rltv/.config/rltv-profiles}"
+LOCK_DIR="${RLTV_LOCK_DIR:-/run/rltv/locks}"
+MAX_WAIT_STEPS=50   # 50 * 0.2s = 10.0 seconds bounded wait for clean SQLite/LevelDB commit
+
+log_auth() {
+    local ts
+    ts=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+    mkdir -p /var/lib/rltv 2>/dev/null || true
+    printf "[%s] [LIFECYCLE] %s\n" "$ts" "$*" >> "$LOG_FILE" 2>/dev/null || true
+    logger -t rltv-auth "$*" 2>/dev/null || true
+}
+
+normalize_slug() {
+    local app="$1"
+    case "$app" in
+        primevideo|prime-video) echo "prime-video" ;;
+        youtube|netflix|jiohotstar|sonyliv|spotify|plex|jellyfin|browser|launcher) echo "${app}" ;;
+        *) echo "" ;;
+    esac
+}
+
+resolve_profile_dir() {
+    local slug
+    slug=$(normalize_slug "$1")
+    if [ -n "$slug" ]; then
+        echo "${PROFILES_ROOT}/${slug}"
+    else
+        echo ""
+    fi
+}
+
+# Inspect /proc directly so we NEVER accidentally signal utility/network/storage helper subprocesses!
+# Mode "main": returns ONLY root Chromium browser PIDs (no --type= flag)
+# Mode "all":  returns ALL Chromium PIDs (main + NetworkService + StorageService + renderer + gpu)
+find_profile_pids() {
+    local mode="$1"
+    local target="$2"
+    python3 - "$mode" "$target" "$PROFILES_ROOT" << "PYEOF"
+import os, sys
+
+mode = sys.argv[1]
+target = sys.argv[2]
+profiles_root = sys.argv[3].rstrip("/")
+
+if target == "--all":
+    match_prefix = f"--user-data-dir={profiles_root}/"
+    exact_match = None
+else:
+    slug = "prime-video" if target == "primevideo" else target
+    exact_match = f"--user-data-dir={profiles_root}/{slug}"
+    match_prefix = None
+
+my_pid = os.getpid()
+ppid = os.getppid()
+pids = []
+
+for entry in os.listdir("/proc"):
+    if not entry.isdigit():
+        continue
+    pid = int(entry)
+    if pid in (my_pid, ppid):
+        continue
+    try:
+        raw = open(f"/proc/{pid}/cmdline", "rb").read()
+    except OSError:
+        continue
+    if not raw:
+        continue
+    # Chromium zygote/utility helpers on Linux may store space-separated flags in a single NUL-terminated argv[0]
+    text = raw.replace(b"\x00", b" ").decode("utf-8", errors="ignore").strip()
+    if not text:
+        continue
+    tokens = text.split()
+    exe = os.path.basename(tokens[0])
+    if "chromium" not in exe and "chrome" not in exe:
+        continue
+    matched = False
+    for tok in tokens:
+        if exact_match and tok == exact_match:
+            matched = True
+            break
+        if match_prefix and tok.startswith(match_prefix):
+            matched = True
+            break
+    if not matched:
+        continue
+    is_child_helper = any(tok.startswith("--type=") for tok in tokens)
+    if mode == "main" and is_child_helper:
+        continue
+    pids.append(pid)
+
+if pids:
+    print(" ".join(str(p) for p in sorted(pids)))
+PYEOF
+}
+
+update_meta() {
+    local clean_flag="$1"
+    local scope="$2"
+    local reason="$3"
+    local note="$4"
+    python3 - "$META_FILE" "$scope" "$clean_flag" "$reason" "$note" << "PYEOF" 2>/dev/null || true
+import json, os, sys, time
+from pathlib import Path
+
+meta_path = Path(sys.argv[1])
+scope = sys.argv[2]
+clean = sys.argv[3] == "true"
+reason = sys.argv[4]
+note = sys.argv[5]
+ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+data = {}
+if meta_path.exists():
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception:
+        data = {}
+
+apps = data.setdefault("apps", {})
+if scope == "--all":
+    data["lastGlobalShutdown"] = ts
+    data["lastGlobalShutdownClean"] = clean
+    data["lastGlobalShutdownReason"] = reason
+    for k in ["launcher", "youtube", "netflix", "prime-video", "jiohotstar", "sonyliv", "spotify", "plex", "jellyfin", "browser"]:
+        entry = apps.setdefault(k, {})
+        entry["lastShutdown"] = ts
+        entry["lastShutdownClean"] = clean
+        entry["lastShutdownReason"] = reason
+        if not clean and note:
+            entry["lastError"] = note
+else:
+    slug = "prime-video" if scope == "primevideo" else scope
+    entry = apps.setdefault(slug, {})
+    entry["lastShutdown"] = ts
+    entry["lastShutdownClean"] = clean
+    entry["lastShutdownReason"] = reason
+    if not clean and note:
+        entry["lastError"] = note
+
+meta_path.parent.mkdir(parents=True, exist_ok=True)
+tmp = meta_path.with_suffix(".json.tmp")
+tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+os.replace(tmp, meta_path)
+try:
+    os.chmod(meta_path, 0o664)
+except Exception:
+    pass
+PYEOF
+}
+
+verify_flush_and_lock() {
+    local slug="$1"
+    local pdir="${PROFILES_ROOT}/${slug}"
+    local journal_path="${pdir}/Default/Cookies-journal"
+    local journal_cleared="true"
+    if [ -s "${journal_path}" ]; then
+        journal_cleared=$(python3 -c "
+import sys
+hdr = open(sys.argv[1], "rb").read(28)
+print("true" if (len(hdr) == 0 or hdr == b"\x00" * len(hdr)) else "false")
+" "${journal_path}" 2>/dev/null || echo "false")
+    fi
+    local exit_type="unknown"
+    local prefs_path="${pdir}/Default/Preferences"
+    if [ -f "${prefs_path}" ]; then
+        exit_type=$(python3 -c '
+import json, sys
+try:
+    print(json.load(open(sys.argv[1], encoding="utf-8")).get("profile", {}).get("exit_type", "unknown"))
+except Exception:
+    print("unknown")
+' "${prefs_path}" 2>/dev/null || echo "unknown")
+    fi
+    log_auth "PROFILE_FLUSH_COMPLETED service=${slug} profile=${pdir} exit_type=${exit_type} cookies_journal_cleared=${journal_cleared} reason=${REASON}"
+
+    # Only after ALL Chromium processes for this profile have exited, verify lock release & clean stale Singleton files
+    local remaining_now
+    remaining_now=$(find_profile_pids "all" "${slug}")
+    if [ -z "${remaining_now}" ]; then
+        rm -f "${pdir}/SingletonLock" "${pdir}/SingletonSocket" "${pdir}/SingletonCookie" 2>/dev/null || true
+        local lock_file="${LOCK_DIR}/${slug}.lock"
+        local lock_state="released"
+        if [ -f "${lock_file}" ]; then
+            if ! flock -n "${lock_file}" true 2>/dev/null; then
+                lock_state="still_held"
+            fi
+        fi
+        log_auth "PROFILE_LOCK_RELEASED service=${slug} profile=${pdir} lock_state=${lock_state} reason=${REASON}"
+    fi
+}
+
+SLUG=$(normalize_slug "$TARGET")
+PROFILE_DIR=$(resolve_profile_dir "$TARGET")
+if [ "$TARGET" = "--all" ]; then
+    SLUG="all"
+    PROFILE_DIR="${PROFILES_ROOT}"
+fi
+
+MAIN_PIDS=$(find_profile_pids "main" "$TARGET")
+ALL_PIDS=$(find_profile_pids "all" "$TARGET")
+
+if [ -z "$ALL_PIDS" ]; then
+    sync
+    update_meta "true" "$TARGET" "$REASON" ""
+    if [ "$TARGET" != "--all" ] && [ -n "$SLUG" ]; then
+        verify_flush_and_lock "$SLUG"
+    fi
+    exit 0
+fi
+
+# CRITICAL (Debian 13 / Chromium 142+):
+# - SIGTERM invokes Chromium SessionEnding() fast-exit (~10ms, exit_type=SessionEnded) which
+#   DROPS unflushed NetworkService SQLite Cookies AND StorageService LevelDB LocalStorage!
+# - SIGINT invokes chrome::AttemptUserExit() (exit_type=Normal) which cleanly commits SQLite
+#   Cookies (clearing Cookies-journal), LevelDB LocalStorage, IndexedDB, and Preferences!
+# Always send SIGINT ONLY to root Chromium browser PID(s), never helper subprocesses.
+SIGNAL_PIDS="${MAIN_PIDS}"
+if [ -z "${SIGNAL_PIDS}" ]; then
+    # Orphaned helper fallback only when no root browser process exists
+    SIGNAL_PIDS="${ALL_PIDS}"
+fi
+
+log_auth "CHROMIUM_STOP_REQUESTED service=${SLUG} pid=${SIGNAL_PIDS// /,} all_pids=${ALL_PIDS// /,} profile=${PROFILE_DIR} signal=SIGINT reason=${REASON}"
+for pid in $SIGNAL_PIDS; do
+    kill -INT "$pid" 2>/dev/null || true
+done
+
+CLEAN="false"
+SIGINT_WAIT_STEPS=40  # 40 * 0.2s = 8.0s bounded wait for clean AttemptUserExit flush
+for _ in $(seq 1 "$SIGINT_WAIT_STEPS"); do
+    REMAINING=$(find_profile_pids "all" "$TARGET")
+    if [ -z "$REMAINING" ]; then
+        CLEAN="true"
+        break
+    fi
+    sleep 0.2
+done
+
+NOTE=""
+if [ "$CLEAN" != "true" ]; then
+    # Stage 2 fallback: SIGTERM to remaining root browser PIDs (only if SIGINT was ignored/hung)
+    REMAINING_MAIN=$(find_profile_pids "main" "$TARGET")
+    if [ -n "$REMAINING_MAIN" ]; then
+        log_auth "WARN: SIGINT did not finish within 8s for service=${SLUG}; escalating to SIGTERM pid=${REMAINING_MAIN// /,}"
+        for pid in $REMAINING_MAIN; do
+            kill -TERM "$pid" 2>/dev/null || true
+        done
+        for _ in $(seq 1 15); do
+            REMAINING=$(find_profile_pids "all" "$TARGET")
+            if [ -z "$REMAINING" ]; then
+                CLEAN="true"
+                NOTE="SIGINT timeout after 8s; exited on SIGTERM escalation"
+                break
+            fi
+            sleep 0.2
+        done
+    fi
+fi
+
+if [ "$CLEAN" != "true" ]; then
+    REMAINING=$(find_profile_pids "all" "$TARGET")
+    if [ -n "$REMAINING" ]; then
+        NOTE="Graceful SIGINT+SIGTERM timeout after 11s (reason=${REASON}); used SIGKILL fallback"
+        log_auth "WARN: ${NOTE} service=${SLUG} remaining_pids=${REMAINING// /,} profile=${PROFILE_DIR}"
+        for pid in $REMAINING; do
+            kill -KILL "$pid" 2>/dev/null || true
+        done
+        sleep 0.4
+    else
+        CLEAN="true"
+    fi
+fi
+
+log_auth "CHROMIUM_STOP_COMPLETED service=${SLUG} pid=${SIGNAL_PIDS// /,} profile=${PROFILE_DIR} clean=${CLEAN} reason=${REASON}"
+
+sync
+update_meta "$CLEAN" "$TARGET" "$REASON" "$NOTE"
+
+if [ "$TARGET" = "--all" ]; then
+    log_auth "PROFILE_FLUSH_COMPLETED service=all profile=${PROFILES_ROOT} reason=${REASON}"
+    for s in launcher youtube netflix prime-video jiohotstar sonyliv spotify plex jellyfin browser; do
+        if [ -d "${PROFILES_ROOT}/${s}" ]; then
+            rm -f "${PROFILES_ROOT}/${s}/SingletonLock" "${PROFILES_ROOT}/${s}/SingletonSocket" "${PROFILES_ROOT}/${s}/SingletonCookie" 2>/dev/null || true
+        fi
+    done
+    log_auth "PROFILE_LOCK_RELEASED service=all profile=${PROFILES_ROOT} reason=${REASON}"
+elif [ -n "$SLUG" ]; then
+    verify_flush_and_lock "$SLUG"
+fi

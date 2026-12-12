@@ -1,0 +1,18 @@
+[Unit]
+Description=RL TV OS Voice Assistant & Remote Microphone Daemon
+After=systemd-udevd.service rltv-backend.service
+Wants=rltv-backend.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/rltv
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/rltv/system/input-manager/rltv_voice_daemon.py
+Restart=always
+RestartSec=4
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

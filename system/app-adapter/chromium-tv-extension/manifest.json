@@ -1,0 +1,76 @@
+{
+  "manifest_version": 3,
+  "name": "RL TV OS Universal Remote & System Companion",
+  "version": "2.7.0",
+  "description": "Enables YouTube Leanback TV mode, dedicated Netflix & SonyLIV 10-foot TV & Remote Engines, system-wide Volume HUD, custom remote button bindings, and Shift/Symbol On-Screen Keyboard.",
+  "permissions": [
+    "activeTab",
+    "tabs",
+    "storage",
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8765/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "rltv_tv_ua_rules",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "tv_ua_override.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content_script.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "*://*.netflix.com/*"
+      ],
+      "css": [
+        "netflix_tv.css"
+      ],
+      "js": [
+        "netflix_tv.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "*://*.sonyliv.com/*"
+      ],
+      "css": [
+        "sonyliv_tv.css"
+      ],
+      "js": [
+        "sonyliv_tv.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

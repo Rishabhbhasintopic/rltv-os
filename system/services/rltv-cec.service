@@ -1,0 +1,20 @@
+[Unit]
+Description=RL TV OS HDMI-CEC TV Remote & Power Control Daemon
+After=systemd-udevd.service network-online.target rltv-backend.service
+Wants=rltv-backend.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/rltv
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=-/bin/sh -c 'modprobe i2c-dev 2>/dev/null || true; (command -v cec-client >/dev/null 2>&1 && command -v ddcutil >/dev/null 2>&1) || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cec-utils ddcutil >/dev/null 2>&1) || true'
+ExecStart=/usr/bin/python3 /opt/rltv/system/input-manager/rltv_cec_daemon.py
+Restart=always
+RestartSec=5
+TimeoutStopSec=6
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if ! id -u rltv >/dev/null 2>&1; then
+    useradd -m -s /bin/bash -G audio,video,input,plugdev,netdev,render,cdrom rltv || true
+    passwd -d rltv || true
+fi
+systemctl enable rltv-backend.service rltv-input.service rltv-keyboard.service rltv-kiosk.service rltv-watchdog.service 2>/dev/null || true

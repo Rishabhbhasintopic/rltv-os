@@ -1,0 +1,15 @@
+<settings version="2">
+  <setting id="videoplayer.usevaapi">true</setting>
+  <setting id="videoplayer.usevaapihevc">true</setting>
+  <setting id="videoplayer.usevaapivp9">true</setting>
+  <setting id="videoplayer.usevaapiav1">true</setting>
+  <setting id="videoplayer.adjustrefreshrate">2</setting>
+  <setting id="myvideos.resumeautomatically">1</setting>
+  <setting id="subtitles.languages">English,Hindi</setting>
+  <setting id="audiooutput.audiodevice">PIPEWIRE:default</setting>
+  <setting id="audiooutput.channels">2</setting>
+  <setting id="audiooutput.passthrough">true</setting>
+  <setting id="services.zeroconf">true</setting>
+  <setting id="smb.minprotocol">2</setting>
+  <setting id="smb.maxprotocol">3</setting>
+</settings>

@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_ID="${1:-launcher}"
+EXTRA_QUERY="${2:-}"
+RLTV_ROOT="${RLTV_ROOT:-/opt/rltv}"
+if [ ! -d "${RLTV_ROOT}" ]; then
+    RLTV_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+fi
+
+WEB_CUSTOM_URL=""
+WEB_CUSTOM_UA=""
+WEB_ZOOM_FACTOR=""
+case "${APP_ID}" in
+    primevideo|prime-video) PROFILE_SLUG="prime-video" ;;
+    youtube|netflix|jiohotstar|sonyliv|spotify|plex|jellyfin|browser|launcher) PROFILE_SLUG="${APP_ID}" ;;
+    kodi|native:kodi) exec /usr/bin/kodi --standalone ;;
+    web:*)
+        WEB_ID="${APP_ID#web:}"
+        PROFILE_SLUG="web-${WEB_ID}"
+        # Resolve saved website URL/profile/UA/zoom cleanly from SQLite DB (read-only)
+        WEB_META=$(python3 - "${WEB_ID}" <<'PYWEB' 2>/dev/null || true
+import json, os, sqlite3, sys
+wid = sys.argv[1]
+dbp = os.environ.get("RLTV_DB_PATH", "/var/lib/rltv/rltv.db")
+if os.path.exists(dbp):
+    con = sqlite3.connect(dbp)
+    con.row_factory = sqlite3.Row
+    row = con.execute("SELECT url, profile_slug, user_agent_mode, custom_user_agent, zoom_level FROM websites WHERE id = ?", (wid,)).fetchone()
+    con.close()
+    if row:
+        print(json.dumps(dict(row)))
+PYWEB
+)
+        if [ -n "${WEB_META}" ]; then
+            PROFILE_SLUG=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("profile_slug") or "browser")' "${WEB_META}")
+            WEB_CUSTOM_URL=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("url") or "")' "${WEB_META}")
+            WEB_UA_MODE=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("user_agent_mode") or "desktop_linux")' "${WEB_META}")
+            WEB_CUSTOM_UA=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("custom_user_agent") or "")' "${WEB_META}")
+            WEB_ZOOM_FACTOR=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); z=int(d.get("zoom_level",100)); print(f"{z/100.0:.2f}")' "${WEB_META}")
+        fi
+        ;;
+    *) PROFILE_SLUG="launcher"; APP_ID="launcher" ;;
+esac
+
+LOG_FILE="/var/lib/rltv/auth-diagnostics.log"
+log_auth() {
+    local ts
+    ts=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+    printf "[%s] [LAUNCH:%s] %s\n" "$ts" "$PROFILE_SLUG" "$*" >> "$LOG_FILE" 2>/dev/null || true
+    logger -t rltv-launch "$*" 2>/dev/null || true
+}
+
+# Enforce persistent per-service profile root under /home/rltv/.config/rltv-profiles/<service>/
+PROFILES_ROOT="${RLTV_PROFILES_ROOT:-${HOME}/.config/rltv-profiles}"
+USER_DATA_DIR="${PROFILES_ROOT}/${PROFILE_SLUG}"
+UPPER_TOKEN=$(echo "${PROFILE_SLUG}" | tr "a-z-" "A-Z_")
+
+# NEVER delete, clear, or recreate an existing profile directory
+if [ ! -d "${USER_DATA_DIR}" ]; then
+    if ! mkdir -p "${USER_DATA_DIR}"; then
+        log_auth "ERROR: Cannot create persistent profile directory ${USER_DATA_DIR}"
+        exit 1
+    fi
+fi
+mkdir -p "${HOME}/.local/lib" 2>/dev/null || true
+chmod 700 "${PROFILES_ROOT}" "${USER_DATA_DIR}" 2>/dev/null || true
+
+log_auth "${UPPER_TOKEN}_PROFILE_SELECTED service=${PROFILE_SLUG} pid=$$ profile=${USER_DATA_DIR}"
+
+# Unified exclusive profile lock prevents two Chromium processes from ever accessing the same profile simultaneously
+LOCK_DIR="${RLTV_LOCK_DIR:-/run/rltv/locks}"
+if ! mkdir -p "${LOCK_DIR}" 2>/dev/null || [ ! -w "${LOCK_DIR}" ]; then
+    LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp/rltv-runtime-$(id -u)}/rltv-locks"
+    mkdir -p "${LOCK_DIR}"
+fi
+LOCK_FILE="${LOCK_DIR}/${PROFILE_SLUG}.lock"
+exec 9>"${LOCK_FILE}"
+if ! flock -n 9; then
+    log_auth "WARN: Profile ${PROFILE_SLUG} lock still held (${LOCK_FILE}); waiting for clean exit..."
+    if [ -x /usr/local/sbin/rltv-graceful-browser-stop ]; then
+        sudo -n /usr/local/sbin/rltv-graceful-browser-stop "${PROFILE_SLUG}" "STALE_LOCK_RECOVERY" 2>/dev/null || true
+    fi
+    if ! flock -w 10 9; then
+        log_auth "ERROR: Could not acquire exclusive lock for service=${PROFILE_SLUG} profile=${USER_DATA_DIR}"
+        exit 1
+    fi
+fi
+
+# Clean ONLY stale Chromium Singleton lock files when ZERO processes are running for this exact profile
+if ! pgrep -f "user-data-dir=${USER_DATA_DIR}([[:space:]]|$)" >/dev/null 2>&1; then
+    rm -f "${USER_DATA_DIR}/SingletonLock" "${USER_DATA_DIR}/SingletonSocket" "${USER_DATA_DIR}/SingletonCookie" 2>/dev/null || true
+fi
+
+# Wire bundled Google Widevine CDM into this service profile & ~/.local/lib (never modifies Cookies/Preferences)
+if [ -d /usr/lib/chromium/WidevineCdm ]; then
+    mkdir -p "${USER_DATA_DIR}/WidevineCdm"
+    printf "{\"Path\":\"/usr/lib/chromium/WidevineCdm\"}" > "${USER_DATA_DIR}/WidevineCdm/latest-component-updated-widevine-cdm"
+    ln -sf /usr/lib/chromium/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so "${HOME}/.local/lib/libwidevinecdm.so" 2>/dev/null || true
+fi
+
+# Ensure unpacked MV3 extensions are writable by current user AND always synced after OTA updates
+EXT_DIR="${RLTV_ROOT}/system/app-adapter/chromium-tv-extension"
+UBLOCK_DIR="${RLTV_ROOT}/system/app-adapter/ublock-origin-lite"
+EXT_WORK_DIR="${HOME}/.local/share/rltv-extensions"
+sync_ext_if_needed() {
+    local src="$1"
+    local name="$2"
+    local dst="${EXT_WORK_DIR}/${name}"
+    mkdir -p "${EXT_WORK_DIR}"
+    local src_sig
+    src_sig=$(find "${src}" -maxdepth 2 -type f ! -path '*/_metadata/*' -printf '%P:%T@:%s
+' 2>/dev/null | sort | sha256sum | awk '{print $1}')
+    local cur_sig=""
+    if [ -f "${dst}/.rltv-ext-sig" ]; then
+        cur_sig=$(cat "${dst}/.rltv-ext-sig" 2>/dev/null || true)
+    fi
+    if [ ! -f "${dst}/manifest.json" ] || [ "${src_sig}" != "${cur_sig}" ]; then
+        rm -rf "${dst}.tmp"
+        cp -a "${src}" "${dst}.tmp"
+        chmod -R u+w "${dst}.tmp" 2>/dev/null || true
+        printf "%s
+" "${src_sig}" > "${dst}.tmp/.rltv-ext-sig"
+        rm -rf "${dst}"
+        mv "${dst}.tmp" "${dst}"
+    fi
+}
+if [ ! -w "${EXT_DIR}" ]; then
+    sync_ext_if_needed "${EXT_DIR}" "chromium-tv-extension"
+    EXT_DIR="${EXT_WORK_DIR}/chromium-tv-extension"
+fi
+if [ -d "${UBLOCK_DIR}" ] && [ -f "${UBLOCK_DIR}/manifest.json" ] && [ ! -w "${UBLOCK_DIR}" ]; then
+    sync_ext_if_needed "${UBLOCK_DIR}" "ublock-origin-lite"
+    UBLOCK_DIR="${EXT_WORK_DIR}/ublock-origin-lite"
+fi
+
+EXTENSIONS="${EXT_DIR}"
+if [ -d "${UBLOCK_DIR}" ] && [ -f "${UBLOCK_DIR}/manifest.json" ]; then
+    EXTENSIONS="${EXT_DIR},${UBLOCK_DIR}"
+fi
+
+TV_USER_AGENT="Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/5.0 TV Safari/537.36"
+DESKTOP_LINUX_UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+
+COMMON_CHROMIUM_FLAGS=(
+    "--ozone-platform=wayland"
+    "--kiosk"
+    "--start-fullscreen"
+    "--disable-dev-shm-usage"
+    "--no-first-run"
+    "--no-default-browser-check"
+    "--disable-infobars"
+    "--disable-session-crashed-bubble"
+    "--password-store=basic"
+    "--autoplay-policy=no-user-gesture-required"
+    "--enable-features=EncryptedMediaHdcpPolicyCheck"
+    "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessRespectPreflightResults,BlockInsecurePrivateNetworkRequests"
+    "--user-data-dir=${USER_DATA_DIR}"
+    "--profile-directory=Default"
+    "--load-extension=${EXTENSIONS}"
+)
+
+if [ "$(id -u)" -eq 0 ]; then
+    COMMON_CHROMIUM_FLAGS+=("--no-sandbox")
+fi
+
+if systemd-detect-virt -q 2>/dev/null; then
+    COMMON_CHROMIUM_FLAGS+=("--disable-gpu" "--disable-software-rasterizer")
+fi
+
+# Reset SIGINT to SIG_DFL before exec'ing Chromium so background job SIG_IGN never masks clean AttemptUserExit
+exec_chromium_sigdfl() {
+    exec /usr/bin/python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv(sys.argv[1], sys.argv[1:])' /usr/bin/chromium "$@"
+}
+
+log_auth "Launching Chromium service=${PROFILE_SLUG} pid=$$ profile=${USER_DATA_DIR}"
+
+case "${PROFILE_SLUG}" in
+    youtube)
+        YT_URL="https://www.youtube.com/tv"
+        YT_UA="${TV_USER_AGENT}"
+        if [ -f /var/lib/rltv/app-launch-overrides.json ]; then
+            YT_PROF=$(python3 -c 'import json; print(json.load(open("/var/lib/rltv/app-launch-overrides.json")).get("youtube",{}).get("compatibilityProfile","tv_leanback"))' 2>/dev/null || echo "tv_leanback")
+            if [ "${YT_PROF}" = "desktop_fallback" ]; then
+                YT_URL="https://www.youtube.com"
+                YT_UA="${DESKTOP_LINUX_UA}"
+            fi
+        fi
+        if [ -n "${EXTRA_QUERY}" ] && [[ "${EXTRA_QUERY}" == http* ]]; then
+            YT_URL="${EXTRA_QUERY}"
+        fi
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${YT_UA}" "${YT_URL}"
+        ;;
+    web-*)
+        TARGET_URL="${WEB_CUSTOM_URL:-https://www.wikipedia.org}"
+        if [ -n "${EXTRA_QUERY}" ] && [[ "${EXTRA_QUERY}" == http* ]]; then
+            TARGET_URL="${EXTRA_QUERY}"
+        fi
+        TARGET_UA="${DESKTOP_LINUX_UA}"
+        if [ "${WEB_UA_MODE:-}" = "tv_leanback" ]; then
+            TARGET_UA="${TV_USER_AGENT}"
+        elif [ "${WEB_UA_MODE:-}" = "custom" ] && [ -n "${WEB_CUSTOM_UA}" ]; then
+            TARGET_UA="${WEB_CUSTOM_UA}"
+        fi
+        EXTRA_WEB_FLAGS=()
+        if [ -n "${WEB_ZOOM_FACTOR}" ] && [ "${WEB_ZOOM_FACTOR}" != "1.00" ]; then
+            EXTRA_WEB_FLAGS+=("--force-device-scale-factor=${WEB_ZOOM_FACTOR}")
+        fi
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" "${EXTRA_WEB_FLAGS[@]}" --user-agent="${TARGET_UA}" "${TARGET_URL}"
+        ;;
+    netflix)
+        TARGET_URL="https://www.netflix.com/browse"
+        if [[ "${EXTRA_QUERY}" == "https://www.netflix.com/search?q="* ]]; then TARGET_URL="${EXTRA_QUERY}"; fi
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --disable-pinch --overscroll-history-navigation=0 --user-agent="${DESKTOP_LINUX_UA}" "${TARGET_URL}"
+        ;;
+    prime-video)
+        TARGET_URL="https://www.primevideo.com"
+        if [[ "${EXTRA_QUERY}" == "https://www.primevideo.com/search?phrase="* ]]; then TARGET_URL="${EXTRA_QUERY}"; fi
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${DESKTOP_LINUX_UA}" "${TARGET_URL}"
+        ;;
+    jiohotstar)
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${DESKTOP_LINUX_UA}" "https://www.hotstar.com/in"
+        ;;
+    sonyliv)
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${DESKTOP_LINUX_UA}" "https://www.sonyliv.com/"
+        ;;
+    spotify)
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${DESKTOP_LINUX_UA}" "https://open.spotify.com"
+        ;;
+    plex)
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${DESKTOP_LINUX_UA}" "https://app.plex.tv/desktop"
+        ;;
+    jellyfin)
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" "http://127.0.0.1:8096"
+        ;;
+    browser)
+        BR_URL="https://www.wikipedia.org"
+        if [ -n "${EXTRA_QUERY}" ] && [[ "${EXTRA_QUERY}" == http* ]]; then
+            BR_URL="${EXTRA_QUERY}"
+        fi
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${DESKTOP_LINUX_UA}" "${BR_URL}"
+        ;;
+    launcher|*)
+        OS_VER=$(cat /etc/rltv/version 2>/dev/null | tr -d '[:space:]' || echo "1.0.0")
+        VER_STAMP="${USER_DATA_DIR}/.rltv-ui-ver"
+        PREV_VER=$(cat "${VER_STAMP}" 2>/dev/null | tr -d '[:space:]' || echo "")
+        if [ "${OS_VER}" != "${PREV_VER}" ]; then
+            # Purge ONLY launcher HTTP disk cache on OS version change (preserves Cookies/LocalStorage/Preferences)
+            rm -rf "${USER_DATA_DIR}/Default/Cache" "${USER_DATA_DIR}/Default/Code Cache" "${USER_DATA_DIR}/Default/GPUCache" 2>/dev/null || true
+            printf "%s
+" "${OS_VER}" > "${VER_STAMP}" 2>/dev/null || true
+        fi
+        URL="http://127.0.0.1:8765"
+        if [ -n "${EXTRA_QUERY}" ]; then
+            case "${EXTRA_QUERY}" in
+                *"?"*) URL="${URL}${EXTRA_QUERY}&v=${OS_VER}" ;;
+                *)     URL="${URL}${EXTRA_QUERY}?v=${OS_VER}" ;;
+            esac
+        else
+            URL="${URL}/?v=${OS_VER}"
+        fi
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" "${URL}"
+        ;;
+esac

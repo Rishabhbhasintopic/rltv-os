@@ -1,0 +1,24 @@
+[Unit]
+Description=RLTV OS Over-The-Air (OTA) Update Service
+After=network-online.target NetworkManager.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rltv-ota
+Group=rltv-ota
+WorkingDirectory=/var/lib/rltv/ota
+Environment=PYTHONUNBUFFERED=1
+Environment=RLTV_OTA_CONF=/etc/rltv/ota.conf
+Environment=RLTV_OTA_WORKDIR=/var/lib/rltv/ota
+Environment=RLTV_OTA_LOCAL_PORT=8766
+ExecStart=/usr/bin/python3 /opt/rltv/system/ota/rltv_ota_service.py
+Restart=on-failure
+RestartSec=5
+PrivateTmp=true
+ProtectHome=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

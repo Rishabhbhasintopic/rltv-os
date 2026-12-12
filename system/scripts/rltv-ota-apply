@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""
+RLTV OS — Narrow Privileged Atomic Staged OTA Applier & Rollback Manager
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+from typing import Dict, List
+
+sys.path.insert(0, "/opt/rltv/system/ota")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ota"))
+
+from rltv_ota_engine import compute_sha256, verify_ed25519_manifest  # noqa: E402
+
+PROTECTED_PREFIXES = (
+    "home/",
+    "var/lib/rltv/",
+    "var/lib/waydroid/",
+    "etc/modprobe.d/rltv-waydroid.conf",
+    "etc/rltv/waydroid.json",
+    "etc/NetworkManager/",
+    "etc/ssh/",
+    "etc/fstab",
+    "etc/machine-id",
+    "etc/passwd",
+    "etc/shadow",
+    "etc/group",
+    "etc/gshadow",
+    "etc/rltv/.installed",
+    "etc/rltv/ota.conf",
+)
+
+
+def is_protected_path(rel_path: str) -> bool:
+    norm = rel_path.lstrip("./").lstrip("/")
+    if not norm or ".." in Path(norm).parts:
+        return True
+    for pref in PROTECTED_PREFIXES:
+        if norm == pref.rstrip("/") or norm.startswith(pref):
+            return True
+    return False
+
+
+def restore_snapshot(snapshot_dir: Path, target_root: Path, version_file: Path) -> str:
+    meta_path = snapshot_dir / "recovery.json"
+    if not meta_path.is_file():
+        raise RuntimeError(f"Recovery metadata missing in {snapshot_dir}")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    files_root = snapshot_dir / "files"
+
+    for rel in meta.get("backedUpFiles", []) + meta.get("addedFiles", []):
+        if Path(rel).is_absolute() or is_protected_path(rel) or ".." in Path(rel).parts:
+            raise RuntimeError("Invalid path in recovery snapshot")
+    for rel in meta.get("backedUpFiles", []):
+        backup = files_root / rel
+        if not backup.is_file() and not backup.is_symlink():
+            raise RuntimeError(f"Incomplete backup for {rel}")
+    for rel in reversed(meta.get("addedFiles", [])):
+        dest = target_root / rel
+        if dest.is_file() or dest.is_symlink():
+            dest.unlink(missing_ok=True)
+
+    for rel in meta.get("backedUpFiles", []):
+        src = files_root / rel
+        dest = target_root / rel
+        if src.exists() or src.is_symlink():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(dest.name + ".rltv-rb-tmp")
+            if src.is_symlink():
+                if tmp.exists() or tmp.is_symlink():
+                    tmp.unlink()
+                os.symlink(os.readlink(src), tmp)
+            else:
+                shutil.copy2(src, tmp)
+                if os.geteuid() == 0 and dest.exists():
+                    previous = dest.stat()
+                    os.chown(tmp, previous.st_uid, previous.st_gid)
+            os.replace(tmp, dest)
+
+    from_ver = str(meta.get("fromVersion", "1.0.0"))
+    version_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp_v = version_file.with_suffix(".tmp")
+    tmp_v.write_text(from_ver + "\n", encoding="utf-8")
+    os.replace(tmp_v, version_file)
+    os.sync()
+    return from_ver
+
+
+def apply_update(
+    package_path: Path,
+    manifest_path: Path,
+    pubkey_path: Path,
+    rollback_root: Path,
+    version_file: Path,
+    target_root: Path,
+) -> int:
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not verify_ed25519_manifest(manifest, pubkey_path):
+        print("ERROR: Root applier rejected invalid Ed25519 manifest signature.", file=sys.stderr)
+        return 2
+    actual_sha = compute_sha256(package_path).lower()
+    if actual_sha != str(manifest.get("sha256", "")).lower():
+        print("ERROR: Root applier detected SHA-256 mismatch.", file=sys.stderr)
+        return 3
+
+    from_ver = version_file.read_text(encoding="utf-8").strip() if version_file.is_file() else "1.0.0"
+    to_ver = str(manifest["latest_version"])
+
+    snapshot_dir = rollback_root / from_ver
+    if snapshot_dir.exists():
+        shutil.rmtree(snapshot_dir)
+    files_backup_dir = snapshot_dir / "files"
+    files_backup_dir.mkdir(parents=True, exist_ok=True)
+
+    backed_up: List[str] = []
+    added_files: List[str] = []
+
+    with tempfile.TemporaryDirectory(prefix="rltv-ota-stage-") as stage_str:
+        stage_dir = Path(stage_str)
+        try:
+            with tarfile.open(str(package_path), mode="r:*") as tf:
+                members = tf.getmembers()
+                for m in members:
+                    norm = m.name.lstrip("./")
+                    if not norm:
+                        continue
+                    if m.name.startswith("/") or ".." in Path(m.name).parts:
+                        raise RuntimeError(f"Unsafe archive path traversal detected: {m.name}")
+                    if is_protected_path(norm):
+                        raise RuntimeError(f"Update package attempted to modify protected user/system path: {norm}")
+                tf.extractall(path=str(stage_dir), filter="data")
+        except Exception as exc:
+            shutil.rmtree(snapshot_dir, ignore_errors=True)
+            print(f"ERROR: Failed to validate/stage update package: {exc}", file=sys.stderr)
+            return 4
+
+        staged_files: List[Path] = []
+        for root, _, filenames in os.walk(stage_dir):
+            for fname in sorted(filenames):
+                staged_files.append(Path(root) / fname)
+
+        def write_recovery_meta(status: str) -> None:
+            meta: Dict[str, object] = {
+                "fromVersion": from_ver,
+                "toVersion": to_ver,
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "status": status,
+                "backedUpFiles": backed_up,
+                "addedFiles": added_files,
+            }
+            tmp_m = snapshot_dir / "recovery.json.tmp"
+            tmp_m.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+            os.replace(tmp_m, snapshot_dir / "recovery.json")
+
+        try:
+            for src_file in staged_files:
+                rel = str(src_file.relative_to(stage_dir))
+                if rel == ".rltv-fail-install":
+                    raise RuntimeError("Post-staging verification check failed (.rltv-fail-install)")
+                if is_protected_path(rel):
+                    raise RuntimeError(f"Protected path blocked during apply: {rel}")
+
+                dest = target_root / rel
+                orig_owner = None
+                if dest.exists() or dest.is_symlink():
+                    try:
+                        st = os.lstat(dest)
+                        orig_owner = (st.st_uid, st.st_gid)
+                    except OSError:
+                        orig_owner = None
+                    bak = files_backup_dir / rel
+                    bak.parent.mkdir(parents=True, exist_ok=True)
+                    if dest.is_symlink():
+                        if bak.exists() or bak.is_symlink():
+                            bak.unlink()
+                        os.symlink(os.readlink(dest), bak)
+                    else:
+                        shutil.copy2(dest, bak)
+                    backed_up.append(rel)
+                else:
+                    added_files.append(rel)
+                    if dest.parent.exists():
+                        try:
+                            pst = os.stat(dest.parent)
+                            if pst.st_uid != 0:
+                                orig_owner = (pst.st_uid, pst.st_gid)
+                        except OSError:
+                            pass
+                write_recovery_meta("applying")
+
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                tmp_dest = dest.with_name(dest.name + ".rltv-ota-tmp")
+                if src_file.is_symlink():
+                    if tmp_dest.exists() or tmp_dest.is_symlink():
+                        tmp_dest.unlink()
+                    os.symlink(os.readlink(src_file), tmp_dest)
+                else:
+                    shutil.copy2(src_file, tmp_dest)
+                    if orig_owner is not None:
+                        try:
+                            os.chown(tmp_dest, orig_owner[0], orig_owner[1])
+                        except OSError:
+                            pass
+                    with tmp_dest.open("rb") as fh:
+                        os.fsync(fh.fileno())
+                os.replace(tmp_dest, dest)
+
+            # Prune stale hashed launcher JS/CSS assets from older builds (backing them up for rollback)
+            staged_rels = {str(sf.relative_to(stage_dir)) for sf in staged_files}
+            new_assets = {r for r in staged_rels if r.startswith("opt/rltv/launcher/dist/assets/")}
+            if new_assets:
+                assets_dir = target_root / "opt/rltv/launcher/dist/assets"
+                if assets_dir.is_dir():
+                    for existing in list(assets_dir.iterdir()):
+                        if existing.is_file():
+                            rel_existing = f"opt/rltv/launcher/dist/assets/{existing.name}"
+                            if rel_existing not in new_assets:
+                                bak = files_backup_dir / rel_existing
+                                bak.parent.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(existing, bak)
+                                backed_up.append(rel_existing)
+                                existing.unlink(missing_ok=True)
+
+            version_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp_v = version_file.with_suffix(".tmp")
+            tmp_v.write_text(to_ver + "\n", encoding="utf-8")
+            os.replace(tmp_v, version_file)
+            write_recovery_meta("applied")
+            os.sync()
+            if str(target_root.resolve()) == "/" and any(r.startswith("etc/systemd/system/") for r in staged_rels):
+                try:
+                    import subprocess
+                    subprocess.run(["systemctl", "daemon-reload"], check=False, timeout=10)
+                except Exception:
+                    pass
+            print(f"Applied RLTV OS update v{from_ver} -> v{to_ver} cleanly.")
+            return 0
+        except Exception as exc:
+            print(f"ERROR: Installation failed mid-apply ({exc}); executing automatic rollback to v{from_ver}...", file=sys.stderr)
+            try:
+                write_recovery_meta("rolling_back")
+                restore_snapshot(snapshot_dir, target_root, version_file)
+                write_recovery_meta("rolled_back")
+                print(f"Rollback to v{from_ver} succeeded.", file=sys.stderr)
+            except Exception as rb_exc:
+                print(f"CRITICAL: Rollback error: {rb_exc}", file=sys.stderr)
+            return 5
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="RLTV OS Atomic Staged OTA Applier & Rollback Tool")
+    parser.add_argument("--package", type=Path)
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--pubkey", type=Path, default=Path("/etc/rltv/ota-signing.pub"))
+    parser.add_argument("--rollback", action="store_true")
+    parser.add_argument("--rollback-version", default="")
+    parser.add_argument("--rollback-dir", type=Path, default=Path("/var/lib/rltv/ota/rollback"))
+    parser.add_argument("--version-file", type=Path, default=Path("/etc/rltv/version"))
+    parser.add_argument("--target-root", type=Path, default=Path("/"))
+    args = parser.parse_args()
+
+    if args.rollback:
+        current = args.version_file.read_text(encoding="utf-8").strip()
+        matches = []
+        for candidate in args.rollback_dir.glob("*"):
+            if candidate.is_symlink() or not re.fullmatch(r"v?[0-9]+[.][0-9]+[.][0-9]+(?:-[a-zA-Z0-9.-]+)?", candidate.name):
+                continue
+            try:
+                info = candidate / "recovery.json"
+                meta = json.loads(info.read_text(encoding="utf-8"))
+                if (isinstance(meta, dict) and meta.get("status") == "applied"
+                        and meta.get("fromVersion") == candidate.name and meta.get("toVersion") == current
+                        and candidate.name != current):
+                    matches.append((info.stat().st_mtime_ns, candidate))
+            except (ValueError, OSError):
+                continue
+        snap = max(matches)[1] if matches else None
+        if not snap or (args.rollback_version and snap.name != args.rollback_version):
+            print("No matching previous version for this installation.", file=sys.stderr)
+            return 1
+        restored = restore_snapshot(snap, args.target_root, args.version_file)
+        print(f"Rolled back cleanly to v{restored}")
+        return 0
+
+    if not args.package or not args.manifest:
+        print("ERROR: --package and --manifest are required", file=sys.stderr)
+        return 1
+
+    return apply_update(
+        package_path=args.package,
+        manifest_path=args.manifest,
+        pubkey_path=args.pubkey,
+        rollback_root=args.rollback_dir,
+        version_file=args.version_file,
+        target_root=args.target_root,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

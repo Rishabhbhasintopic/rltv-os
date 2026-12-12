@@ -1,0 +1,112 @@
+@font-face{font-family:Manrope;src:url("/fonts/manrope.woff2") format("woff2");font-weight:200 800;font-display:swap}
+html{font-size:clamp(9px,min(1.04167vw,1.85185vh),48px)}
+body,#root{font-family:Manrope,system-ui,sans-serif}
+.tv-shell{padding:3.6vh 4.65vw 3.5vh;min-width:0}
+.tv-shell>header{gap:2.4rem;margin:0 0 1.45rem}
+.tv-logo{display:flex;align-items:center;font-size:1.7rem;font-weight:400;letter-spacing:-.06em}
+.tv-logo b{font-weight:800}
+.tv-logo svg{width:2rem;height:2rem;margin-right:.34rem}
+.tv-shell>header nav{background:none;box-shadow:none;border:0;backdrop-filter:none;border-radius:0;gap:.35rem;margin-right:auto;padding:0}
+.tv-shell>header nav button{font-size:1.12rem;padding:.62rem 1.18rem;letter-spacing:-.025em;gap:.52rem;border-radius:3rem;font-weight:700}
+.tv-shell>header nav button svg{height:1.23rem;width:1.23rem}
+[data-testid=top-right-status-cluster]{gap:.88rem}
+[data-testid=top-right-status-cluster] button{font-size:.93rem;padding:.63rem 1rem}
+[data-testid=top-right-status-cluster] svg{width:1.22rem;height:1.22rem}
+[data-testid=status-time]{font-size:1.43rem;letter-spacing:-.05em}
+[data-testid=status-date]{font-size:.95rem}
+[data-view=home] .tv-shell{color:white}
+[data-view=home] .tv-shell>header{margin-bottom:0}
+[data-view=home] .tv-shell>header nav button:not([data-active=true]){background:none;color:#d2dce7}
+[data-view=home] .tv-shell>header nav button[data-active=true]{background:#fff;color:#0d1421}
+[data-view=home] [data-testid=top-right-status-cluster]>*{color:#fff}
+[data-view=home] [data-testid=top-right-status-cluster] button,.hero-actions button+button{border:1px solid #ffffff38;background:#18233277;backdrop-filter:blur(22px)}
+[data-view=home] [data-testid=status-date]{color:#eef2fa;text-shadow:0 1px 4px #000}
+[data-view=home] [data-testid=quick-night-mode-btn]{padding:.65rem}
+[data-view=home] [data-testid=quick-night-mode-btn] span{position:absolute;clip-path:inset(100%)}
+.cinema-backdrop,.cinema-backdrop:after,.cinema-backdrop img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.cinema-backdrop{background:#060c17}
+.cinema-backdrop img{object-fit:cover;animation:scene-in .46s ease-out}
+@keyframes scene-in{from{opacity:.58;transform:scale(1.015)}to{opacity:1;transform:none}}
+.cinema-backdrop:after{content:"";background:linear-gradient(180deg,rgba(2,7,15,.64),transparent 20%,transparent 51%,#050b15bd 65%,#050b15f7 78%,#050b15 97%),linear-gradient(90deg,#030a16ed,#060e1fb8 25%,#08101b00 63%)}
+.theme-dark .cinema-backdrop img{filter:brightness(.76) saturate(.96)}
+.cinema-home{flex:1;min-height:0;display:flex;flex-direction:column}
+.feature-space{flex:1;position:relative;display:flex;flex-direction:column;justify-content:center;min-height:0;padding-top:1rem}
+.welcome{display:flex;position:absolute;bottom:.25rem;right:0;align-items:center;gap:1rem;color:#ecf0f9;font-size:1.02rem;font-weight:600;text-shadow:0 1px 5px #000;max-width:55%;overflow:hidden;white-space:nowrap}
+.welcome span{display:flex;align-items:center;gap:.48rem}
+.welcome svg{width:1.2rem;color:#ffcc8a}
+.feature{display:flex;flex-direction:column;align-items:flex-start}
+.feature-genre{display:flex;align-items:center;font-size:.93rem;letter-spacing:.22em;color:#ffba80;font-weight:800;gap:.82rem}
+.feature-genre i{height:2px;width:2.45rem;background:currentColor}
+.feature h1{font-size:5.9rem;font-weight:800;line-height:1.1;letter-spacing:-.073em;margin:.44rem 0 .88rem -.06em;max-width:50vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.feature h1.long-title{font-size:3.85rem}
+.feature p{max-width:32rem;font-size:1.32rem;line-height:1.48;color:#dce5f1;font-weight:500;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:3.9rem}
+.hero-actions{display:flex;gap:1rem;margin-top:1.72rem}
+.hero-actions button{display:flex;align-items:center;gap:.7rem;border-radius:4rem;background:#fff;color:#0c101a;font-size:1.1rem;font-weight:800;padding:1rem 2rem;line-height:1.3;transition:transform .18s}
+.hero-actions button+button{color:#fff;font-weight:650;padding:1rem 1.5rem}
+.hero-actions svg{width:1.28rem;height:1.28rem}
+.shelf{margin-top:-1.6rem}
+.shelf-head,.remote-guide,.remote-guide>span,.remote-guide button,.tv-rail button>span{display:flex;align-items:center}
+.shelf-head{gap:1.1rem;line-height:1.25}
+.shelf-head h2{font-size:1.58rem;font-weight:750;letter-spacing:-.035em}
+.shelf-head span{font-size:.97rem;font-weight:600;color:#b1bfd2;font-variant-numeric:tabular-nums}
+.shelf-head em{font-style:normal;color:#748396;padding:0 .14rem}
+.tv-rail{display:flex;gap:1.25rem;overflow-x:auto;margin:0 -1.2rem;padding:1.65rem 1.2rem 1.25rem;scroll-padding-inline:1rem;scrollbar-width:none}
+.tv-rail button{flex:0 0 calc((100% - 6.25rem) / 6);min-width:0;position:relative;color:#b1bbca;scroll-margin-inline:.5rem}
+.tv-rail button>span{font-size:1.03rem;display:block;font-weight:600;letter-spacing:-.015em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-top:.82rem}
+.tv-rail button>span svg{width:.97rem;height:.97rem;display:inline;color:#ffd080;vertical-align:baseline;margin-right:.4rem}
+.tv-rail [data-focused=true]>span{color:white;font-weight:800}
+.tv-brand{position:relative;display:flex;align-items:center;justify-content:center;gap:.22em;width:100%;aspect-ratio:1.8;border-radius:1.05rem;font-size:1.54rem;font-weight:800;letter-spacing:-.055em;color:white;background:linear-gradient(120deg,#32549f,#232039);box-shadow:inset 0 0 0 1px #ffffff1c;transition:transform .2s ease,box-shadow .2s ease}
+.tv-brand svg{width:1.38em;height:1.38em}
+.tv-brand img{width:1.7em;max-height:65%;object-fit:contain}
+.tv-brand .extra-icon{width:55%}
+.tv-brand[data-brand=youtube]{color:#121418;background:#fff;font-family:Arial,sans-serif;letter-spacing:-.07em;font-size:1.6rem}
+.tv-brand[data-brand=netflix]{background:linear-gradient(145deg,#3d0c14,#12070c 55%,#220710);color:#ff182a}
+.tv-brand[data-brand=netflix] strong{font-size:2.45rem;letter-spacing:.01em;transform:scaleX(.71);font-weight:800}
+.tv-brand[data-brand=primevideo]{background:linear-gradient(135deg,#00b7ef,#0568c8)}
+.tv-brand[data-brand=primevideo] strong{position:relative;display:block;padding-bottom:.8rem;letter-spacing:-.055em;font-weight:800}
+.tv-brand[data-brand=primevideo] svg{position:absolute;bottom:.16rem;right:9%;width:73%;height:1.12rem}
+.tv-brand[data-brand=jiohotstar]{background:linear-gradient(120deg,#172459,#2342b7 52%,#ad297f);font-size:1.39rem}
+.tv-brand[data-brand=jiohotstar] svg{width:1.1em}
+.tv-brand[data-brand=sonyliv]{background:radial-gradient(ellipse at bottom,#694212 0,#130f19 75%);letter-spacing:-.035em}
+.tv-brand[data-brand=sonyliv] b{font-family:Georgia,serif;font-size:1.15em}
+.tv-brand[data-brand=spotify]{background:linear-gradient(110deg,#102f25,#0a1719);color:#1ed760}
+.tv-brand[data-brand=kodi]{background:linear-gradient(120deg,#0eafe6,#0677bf);letter-spacing:.02em;text-transform:uppercase}
+.tv-brand[data-brand=plex]{background:#222328;font-size:2.6rem;letter-spacing:-.07em}
+.tv-brand[data-brand=plex] strong span{color:#ffbd12}
+.tv-brand[data-brand=jellyfin]{background:#131520}
+.tv-brand[data-brand=browser]{background:linear-gradient(140deg,#287fe8,#2524a7)}
+.tv-rail button[data-focused=true] .tv-brand{transform:translateY(-.24rem) scale(1.046)!important;box-shadow:0 0 0 .2rem #080f1c,0 0 0 .42rem #ffae6a,0 .52rem 1.65rem #ff89372e!important}
+.remote-guide{gap:1.65rem;padding-top:1.1rem;border-top:1px solid #ffffff21;color:#bec9d7;font-size:.92rem;font-weight:550;min-height:2.95rem}
+.remote-guide>span,.remote-guide button{gap:.53rem}
+.remote-guide kbd{border:1px solid #ffffff50;border-radius:.38rem;font:inherit;font-size:.85rem;line-height:1.25rem;font-weight:800;padding:.06rem .44rem;color:#f0f4fb}
+.remote-guide svg{height:1.13rem;width:1.13rem}
+.remote-guide button{padding:.22rem .85rem;border-radius:1rem;background:#ffffff13}
+.sound-indicator{margin-left:auto}
+.sound-indicator span{max-width:13rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-library{padding:.85rem .75rem;align-content:start}
+.tv-library button{border:0;padding:0;background:transparent;box-shadow:none;gap:.56rem;backdrop-filter:none;border-radius:1.1rem}
+.tv-library button>div+div>div:first-child{font-size:1.15rem}
+.tv-library button>div+div>div+div{display:none}
+.tv-library button[data-focused=true]{background:#ffffff26}
+.tv-library .tv-brand{font-size:1.8rem}
+[data-testid=quick-control-panel]{max-width:32rem}
+[data-testid=settings-screen] button{font-size:max(.97rem,1em)}
+[data-testid=settings-screen] .text-xs,[data-testid=quick-control-panel] .text-xs{font-size:.91rem;line-height:1.42}
+[data-testid=search-screen]{padding:1rem 5vw}
+[data-testid=search-screen] button{flex-shrink:0}
+[data-testid=rltv-root] [data-focus-id]:not([data-focus-id^=home-app-])[data-focused=true]{box-shadow:0 0 0 .15rem #131c2a,0 0 0 .36rem #ffa45e,0 1rem 1.8rem #0002!important}
+[data-focus-id]{scroll-margin:.9rem}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media(max-aspect-ratio: 3/2){.tv-shell>header{gap:1rem}.feature p{max-width:46vw}.cinema-backdrop img{object-position:65% center}.tv-rail button{flex-basis:18rem}}
+
+
+.library-head{position:relative;isolation:isolate;overflow:hidden;flex:0 0 14rem;border-radius:1.68rem;background:#050d19;margin:0 .75rem 1rem;display:flex;align-items:center;color:white;padding:0 2.5rem}
+.library-head img,.library-head:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:60% 36%;z-index:-2}
+.library-head:before{content:"";background:linear-gradient(90deg,#040d19 0%,#041021c2 38%,#030c1a10 74%);z-index:-1}
+.library-head span{font-size:.91rem;font-weight:800;color:#ffb473;text-transform:uppercase;letter-spacing:.15em}
+.library-head h1{font-size:3.15rem;letter-spacing:-.055em;font-weight:800;max-width:52vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.library-head p{font-size:1.12rem;max-width:38rem;line-height:1.4;color:#e1e9f4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tv-library button>div+div{overflow:hidden;text-overflow:ellipsis;max-width:100%;white-space:nowrap}
+[data-testid=quick-control-panel]>*{flex-shrink:0}
+[data-testid=osd-toast]{max-width:62vw;white-space:normal;z-index:70;font-size:1rem}
+[data-testid=universal-search-extras] button{font-size:1rem;padding:1rem 1.3rem}

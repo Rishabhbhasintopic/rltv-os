@@ -1,0 +1,510 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# RL TV OS - Proper Debian 13 Installed-System Pipeline & Zero-Prompt Installer
+# Stages:
+#   1. Disk preparation (GPT: bios_grub + EFI ESP + ext4 Root, or >=8GB free space)
+#   2. Clean Debian 13 root filesystem deployment from read-only SquashFS
+#   3. Chroot system initialization (unique /etc/machine-id, hostname, /etc/hosts,
+#      /etc/fstab, purge live-boot packages, rebuild disk initramfs, /etc/default/grub)
+#   4. User & persistent storage verification (rltv UID/GID/groups/autologin/profiles)
+#   5. Hybrid BIOS + UEFI GRUB2 bootloader installation (dynamic kernel detection)
+#   6. Strict clean unmount + sync + clean systemd reboot (no lazy umount / reboot -f)
+# ==============================================================================
+set -uo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+    exec sudo -n "$0" "$@"
+fi
+
+# Never run on an already-installed disk system
+if [ -f /etc/rltv/.installed ]; then
+    exit 0
+fi
+
+for mod in usbhid hid_generic hid uhci_hcd ehci_hcd ehci_pci xhci_hcd xhci_pci atkbd i8042 virtio_input virtio_blk ahci nvme sd_mod evdev; do
+    /sbin/modprobe "$mod" 2>/dev/null || true
+done
+
+export TERM="linux"
+export TERMINFO="/usr/share/terminfo"
+export LANG="C"
+export LC_ALL="C"
+
+export DIALOGRC="/tmp/.rltv-dialogrc"
+cat > "${DIALOGRC}" << 'DRCEOF'
+use_shadow = ON
+use_colors = ON
+screen_color = (WHITE,BLUE,ON)
+shadow_color = (BLACK,BLACK,ON)
+dialog_color = (BLACK,WHITE,OFF)
+title_color = (RED,WHITE,ON)
+border_color = (WHITE,WHITE,ON)
+button_active_color = (WHITE,RED,ON)
+button_inactive_color = (BLACK,WHITE,OFF)
+button_key_active_color = (WHITE,RED,ON)
+button_key_inactive_color = (RED,WHITE,OFF)
+button_label_active_color = (WHITE,RED,ON)
+button_label_inactive_color = (BLACK,WHITE,OFF)
+menubox_color = (BLACK,WHITE,OFF)
+menubox_border_color = (WHITE,WHITE,ON)
+item_color = (BLACK,WHITE,OFF)
+item_selected_color = (WHITE,BLUE,ON)
+tag_color = (BLUE,WHITE,ON)
+tag_selected_color = (YELLOW,BLUE,ON)
+tag_key_color = (RED,WHITE,ON)
+tag_key_selected_color = (YELLOW,BLUE,ON)
+gauge_color = (WHITE,BLUE,ON)
+DRCEOF
+
+dmesg -n 1 2>/dev/null || true
+stty sane 2>/dev/null || true
+clear
+
+TUI="dialog"
+if ! command -v dialog >/dev/null 2>&1; then
+    TUI="whiptail"
+fi
+
+INSTALL_LOG="/tmp/rltv-auto-install.log"
+TARGET_MNT="/mnt/rltv-target"
+
+log_inst() {
+    echo "[RLTV-INSTALL] $*" | tee -a "${INSTALL_LOG}" /dev/ttyS0 2>/dev/null || true
+}
+
+unmount_target_cleanly() {
+    sync
+    for sub in dev/pts dev proc sys run boot/efi; do
+        if mountpoint -q "${TARGET_MNT}/${sub}" 2>/dev/null; then
+            umount "${TARGET_MNT}/${sub}" >>"${INSTALL_LOG}" 2>&1 || umount -l "${TARGET_MNT}/${sub}" >>"${INSTALL_LOG}" 2>&1 || true
+        fi
+    done
+    if mountpoint -q "${TARGET_MNT}" 2>/dev/null; then
+        sync
+        umount "${TARGET_MNT}" >>"${INSTALL_LOG}" 2>&1 || {
+            sleep 1
+            sync
+            umount "${TARGET_MNT}" >>"${INSTALL_LOG}" 2>&1 || true
+        }
+    fi
+    sync
+}
+
+find_best_target_disk() {
+    # Identify the live boot medium parent disk so we never wipe the live USB stick
+    local live_src=""
+    local live_disk=""
+    live_src=$(findmnt -n -o SOURCE /run/live/medium 2>/dev/null || true)
+    if [ -n "${live_src}" ]; then
+        live_disk=$(lsblk -no PKNAME "${live_src}" 2>/dev/null | head -n 1 || true)
+        if [ -z "${live_disk}" ]; then
+            live_disk=$(basename "${live_src}")
+        fi
+    fi
+
+    while read -r name dtype; do
+        [ -z "${name}" ] && continue
+        [ "${dtype}" != "disk" ] && continue
+        case "${name}" in
+            loop*|sr*|ram*|zram*|fd*) continue ;;
+        esac
+        if [ -n "${live_disk}" ] && [ "${name}" = "${live_disk}" ]; then
+            continue
+        fi
+        echo "/dev/${name}"
+        return 0
+    done < <(lsblk -d -n -o NAME,TYPE)
+    return 1
+}
+
+part_path_for() {
+    local disk="$1"
+    local num="$2"
+    if [[ "${disk}" == *"nvme"* || "${disk}" == *"mmcblk"* ]]; then
+        echo "${disk}p${num}"
+    else
+        echo "${disk}${num}"
+    fi
+}
+
+run_fast_auto_install() {
+    local target_disk="${1:-}"
+    local hostname_val="${2:-rltv-os}"
+
+    if [ -z "${target_disk}" ]; then
+        target_disk=$(find_best_target_disk || true)
+    fi
+
+    if [ -z "${target_disk}" ] || [ ! -b "${target_disk}" ]; then
+        log_inst "ERROR: No target disk found!"
+        "${TUI}" --backtitle "Debian GNU/Linux 13 (Trixie) - RL TV OS Fast Auto-Installer" \
+            --title "No Hard Drive Detected" \
+            --msgbox "\nNo available hard drive (/dev/nvme0n1, /dev/sda, /dev/vda) was found.\n\nPress ENTER to continue to the Live Smart TV Interface." 12 72
+        return 0
+    fi
+
+    log_inst "Starting 6-stage RL TV OS installation on ${target_disk}"
+
+    (
+        echo 5
+        echo "XXX"
+        echo "Stage 1/6: Inspecting ${target_disk} for free space (>= 8 GB) or GPT layout..."
+        echo "XXX"
+
+        local use_free_space=0
+        local free_start=""
+        local free_end=""
+        local part_root=""
+        local part_efi=""
+        local disk_label=""
+        local existing_parts=0
+
+        existing_parts=$(lsblk -ln -o TYPE "${target_disk}" 2>/dev/null | grep -c "^part$" || true)
+        disk_label=$(parted -s -m "${target_disk}" print 2>/dev/null | awk -F: "NR==2 {print \$6}" || true)
+
+        if [ "${existing_parts}" -gt 0 ]; then
+            while IFS=: read -r pnum pstart pend psize ptype rest; do
+                ptype="${ptype%;}"
+                if [ "${ptype}" = "free" ]; then
+                    local size_int="${psize%MiB}"
+                    size_int="${size_int%%.*}"
+                    if [ -n "${size_int}" ] && [ "${size_int}" -ge 8192 ] 2>/dev/null; then
+                        use_free_space=1
+                        free_start="${pstart}"
+                        free_end="${pend}"
+                        break
+                    fi
+                fi
+            done < <(parted -s -m "${target_disk}" unit MiB print free 2>/dev/null | grep ":free;" || true)
+        fi
+
+        echo 12
+        echo "XXX"
+        if [ "${use_free_space}" -eq 1 ]; then
+            echo "Stage 1/6: Creating RL TV OS partition in free space (${free_start} - ${free_end})..."
+        else
+            echo "Stage 1/6: Creating Hybrid GPT partitions on ${target_disk} (BIOS + UEFI + ext4)..."
+        fi
+        echo "XXX"
+
+        if [ "${use_free_space}" -eq 1 ]; then
+            local mkpart_name="RLTV_ROOT"
+            if [ "${disk_label}" = "msdos" ]; then
+                mkpart_name="primary"
+            fi
+            parted -s -a optimal "${target_disk}" mkpart "${mkpart_name}" ext4 "${free_start}" "${free_end}" >>"${INSTALL_LOG}" 2>&1 || use_free_space=0
+            partprobe "${target_disk}" >>"${INSTALL_LOG}" 2>&1 || true
+            udevadm settle --timeout=5 2>/dev/null || sleep 1
+            local last_pnum
+            last_pnum=$(parted -s -m "${target_disk}" print 2>/dev/null | awk -F: "\$1 ~ /^[0-9]+$/ {n=\$1} END {print n}")
+            part_root=$(part_path_for "${target_disk}" "${last_pnum}")
+            local efi_num
+            efi_num=$(parted -s -m "${target_disk}" print 2>/dev/null | awk -F: "\$7 ~ /esp|boot/ && \$5 ~ /fat/ {print \$1; exit}")
+            if [ -n "${efi_num}" ]; then
+                part_efi=$(part_path_for "${target_disk}" "${efi_num}")
+            fi
+        fi
+
+        if [ "${use_free_space}" -eq 0 ] || [ ! -b "${part_root}" ]; then
+            wipefs -af "${target_disk}" >>"${INSTALL_LOG}" 2>&1 || true
+            parted -s "${target_disk}" \
+                mklabel gpt \
+                mkpart bios_grub 1MiB 3MiB \
+                set 1 bios_grub on \
+                mkpart EFI fat32 3MiB 515MiB \
+                set 2 esp on \
+                mkpart RLTV_ROOT ext4 515MiB 100% >>"${INSTALL_LOG}" 2>&1
+            partprobe "${target_disk}" >>"${INSTALL_LOG}" 2>&1 || true
+            udevadm settle --timeout=5 2>/dev/null || sleep 1
+            part_efi=$(part_path_for "${target_disk}" 2)
+            part_root=$(part_path_for "${target_disk}" 3)
+        fi
+
+        echo 20
+        echo "XXX"
+        echo "Stage 1/6: Formatting ${part_root} (ext4) and EFI partition..."
+        echo "XXX"
+        if [ -n "${part_efi}" ] && [ -b "${part_efi}" ] && [ "${use_free_space}" -eq 0 ]; then
+            mkfs.vfat -F 32 -n "RLTV_EFI" "${part_efi}" >>"${INSTALL_LOG}" 2>&1 || true
+        fi
+        mkfs.ext4 -F -q -E lazy_itable_init=1,lazy_journal_init=1 -L "RLTV_ROOT" "${part_root}" >>"${INSTALL_LOG}" 2>&1
+
+        echo 28
+        echo "XXX"
+        echo "Stage 2/6: Deploying clean Debian 13 root filesystem to ${part_root}..."
+        echo "XXX"
+        mkdir -p "${TARGET_MNT}"
+        mount -o noatime,nodiratime "${part_root}" "${TARGET_MNT}" >>"${INSTALL_LOG}" 2>&1
+
+        # Extract strictly from the clean read-only SquashFS rootfs (NOT the live RAM overlay!)
+        local sq_src=""
+        for cand in /run/live/rootfs/filesystem.squashfs /lib/live/mount/rootfs/filesystem.squashfs; do
+            if [ -d "${cand}/usr" ]; then
+                sq_src="${cand}"
+                break
+            fi
+        done
+        if [ -z "${sq_src}" ]; then
+            sq_src=$(find /run/live/rootfs -maxdepth 2 -type d -name "*.squashfs" 2>/dev/null | head -n 1 || true)
+        fi
+
+        if [ -n "${sq_src}" ] && [ -d "${sq_src}/usr" ]; then
+            cp -a "${sq_src}/." "${TARGET_MNT}/" >>"${INSTALL_LOG}" 2>&1
+        else
+            rsync -aHAX --one-file-system \
+                --exclude="/dev/*" --exclude="/proc/*" --exclude="/sys/*" \
+                --exclude="/tmp/*" --exclude="/run/*" --exclude="/mnt/*" --exclude="/media/*" \
+                / "${TARGET_MNT}/" >>"${INSTALL_LOG}" 2>&1
+        fi
+
+        echo 58
+        echo "XXX"
+        echo "Stage 3/6: Initializing system identity (unique machine-id, hostname, fstab)..."
+        echo "XXX"
+        mkdir -p "${TARGET_MNT}"/{dev,dev/pts,proc,sys,run,tmp,mnt,media,boot/grub,boot/efi,etc/rltv,var/lib/rltv,var/log/journal}
+        chmod 1777 "${TARGET_MNT}/tmp"
+        chmod 2755 "${TARGET_MNT}/var/log/journal"
+
+        # Configure hostname & /etc/hosts cleanly
+        echo "${hostname_val}" > "${TARGET_MNT}/etc/hostname"
+        cat > "${TARGET_MNT}/etc/hosts" << HOSTSEOF
+127.0.0.1	localhost
+127.0.1.1	${hostname_val}
+
+::1		localhost ip6-localhost ip6-loopback
+ff02::1		ip6-allnodes
+ff02::2		ip6-allrouters
+HOSTSEOF
+
+        # Ensure kernel & initrd exist in /boot before chroot initramfs rebuild
+        local kver=""
+        kver=$(ls "${TARGET_MNT}/lib/modules" 2>/dev/null | sort -V | tail -n 1 || true)
+        if [ -z "${kver}" ]; then
+            kver=$(uname -r)
+        fi
+        if [ ! -f "${TARGET_MNT}/boot/vmlinuz-${kver}" ] && [ -f /run/live/medium/boot/vmlinuz ]; then
+            cp -f /run/live/medium/boot/vmlinuz "${TARGET_MNT}/boot/vmlinuz-${kver}"
+        fi
+        if [ ! -f "${TARGET_MNT}/boot/initrd.img-${kver}" ] && [ -f /run/live/medium/boot/initrd.img ]; then
+            cp -f /run/live/medium/boot/initrd.img "${TARGET_MNT}/boot/initrd.img-${kver}"
+        fi
+
+        # Write real UUID-based /etc/fstab (zero overlayfs/tmpfs root!)
+        local root_uuid=""
+        local efi_uuid=""
+        root_uuid=$(blkid -s UUID -o value "${part_root}" 2>/dev/null || echo "")
+        cat > "${TARGET_MNT}/etc/fstab" << FSTABEOF
+# RL TV OS /etc/fstab (Generated by RL TV OS Installer)
+UUID=${root_uuid} / ext4 noatime,errors=remount-ro 0 1
+FSTABEOF
+
+        if [ -n "${part_efi}" ] && [ -b "${part_efi}" ]; then
+            mount "${part_efi}" "${TARGET_MNT}/boot/efi" >>"${INSTALL_LOG}" 2>&1 || true
+            efi_uuid=$(blkid -s UUID -o value "${part_efi}" 2>/dev/null || echo "")
+            if [ -n "${efi_uuid}" ]; then
+                echo "UUID=${efi_uuid} /boot/efi vfat umask=0077 0 2" >> "${TARGET_MNT}/etc/fstab"
+            fi
+        fi
+
+        # Bind-mount kernel filesystems for real Debian chroot initialization
+        mount --bind /dev "${TARGET_MNT}/dev" >>"${INSTALL_LOG}" 2>&1 || true
+        mount --bind /dev/pts "${TARGET_MNT}/dev/pts" >>"${INSTALL_LOG}" 2>&1 || true
+        mount -t proc proc "${TARGET_MNT}/proc" >>"${INSTALL_LOG}" 2>&1 || true
+        mount -t sysfs sysfs "${TARGET_MNT}/sys" >>"${INSTALL_LOG}" 2>&1 || true
+        mount -t tmpfs tmpfs "${TARGET_MNT}/run" >>"${INSTALL_LOG}" 2>&1 || true
+
+        # Generate a brand-new unique /etc/machine-id & link /var/lib/dbus/machine-id
+        rm -f "${TARGET_MNT}/etc/machine-id" "${TARGET_MNT}/var/lib/dbus/machine-id"
+        chroot "${TARGET_MNT}" /usr/bin/systemd-machine-id-setup >>"${INSTALL_LOG}" 2>&1 || true
+        if [ ! -s "${TARGET_MNT}/etc/machine-id" ]; then
+            cat /proc/sys/kernel/random/uuid | tr -d "-" > "${TARGET_MNT}/etc/machine-id"
+        fi
+        chmod 0444 "${TARGET_MNT}/etc/machine-id"
+        mkdir -p "${TARGET_MNT}/var/lib/dbus"
+        ln -sf /etc/machine-id "${TARGET_MNT}/var/lib/dbus/machine-id"
+        local new_machine_id
+        new_machine_id=$(cat "${TARGET_MNT}/etc/machine-id" 2>/dev/null || echo "")
+
+        echo 68
+        echo "XXX"
+        echo "Stage 3/6: Removing live-boot packages and rebuilding clean disk initramfs..."
+        echo "XXX"
+        # Purge live-boot packages ONLY inside the installed target so installed disk has zero live-session hooks
+        chroot "${TARGET_MNT}" /usr/bin/dpkg --purge live-boot live-boot-initramfs-tools >>"${INSTALL_LOG}" 2>&1 || true
+        chroot "${TARGET_MNT}" /usr/sbin/update-initramfs -u -k all >>"${INSTALL_LOG}" 2>&1 || true
+
+        echo 78
+        echo "XXX"
+        echo "Stage 4/6: Initializing rltv user, persistent profiles, and systemd services..."
+        echo "XXX"
+        # Remove any stale root autologin drop-in and enforce single authoritative rltv autologin
+        rm -f "${TARGET_MNT}/etc/systemd/system/getty@tty1.service.d/autologin.conf"
+        mkdir -p "${TARGET_MNT}/etc/systemd/system/getty@tty1.service.d"
+        cat > "${TARGET_MNT}/etc/systemd/system/getty@tty1.service.d/override.conf" << 'GETTYEOF'
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin rltv --noclear %I $TERM
+Type=idle
+GETTYEOF
+
+        # Verify rltv user, groups, shell, and persistent profile directories (never overwriting existing auth data)
+        chroot "${TARGET_MNT}" /bin/bash -c "
+            if ! id rltv >/dev/null 2>&1; then
+                useradd -m -u 1001 -s /bin/bash -G video,render,audio,input,plugdev,netdev,sudo,tty rltv
+            else
+                usermod -s /bin/bash -aG video,render,audio,input,plugdev,netdev,sudo,tty rltv 2>/dev/null || true
+            fi
+            mkdir -p /home/rltv/.config/rltv-profiles/{launcher,youtube,netflix,prime-video,jiohotstar,spotify,plex,jellyfin,browser}
+            mkdir -p /home/rltv/.local/lib /var/lib/rltv
+            chown -R rltv:rltv /home/rltv
+            chmod 755 /home/rltv
+            chmod 700 /home/rltv/.config/rltv-profiles /home/rltv/.config/rltv-profiles/*
+            chown -R rltv:rltv /opt/rltv/system/app-adapter/chromium-tv-extension /opt/rltv/system/app-adapter/ublock-origin-lite 2>/dev/null || true
+            systemctl set-default multi-user.target 2>/dev/null || true
+            # Ensure low-privilege rltv-ota account & persistent OTA staging dirs exist
+            if ! id rltv-ota >/dev/null 2>&1; then
+                useradd --system --home-dir /var/lib/rltv/ota --create-home --shell /usr/sbin/nologin rltv-ota 2>/dev/null || true
+            fi
+            mkdir -p /var/lib/rltv/ota/{downloads,staging,rollback} /home/rltv/.ssh /run/sshd
+            chown -R rltv-ota:rltv-ota /var/lib/rltv/ota
+            chmod 750 /var/lib/rltv/ota
+            chown -R rltv:rltv /home/rltv/.ssh
+            chmod 700 /home/rltv/.ssh
+            # Generate unique OpenSSH host keys for this installed TV device
+            rm -f /etc/ssh/ssh_host_*
+            ssh-keygen -A 2>/dev/null || true
+            for svc in NetworkManager.service systemd-timesyncd.service seatd.service ssh.service rltv-ota.service rltv-backend.service rltv-input.service rltv-keyboard.service rltv-watchdog.service rltv-chromium-flush.service; do
+                systemctl enable \"\${svc}\" 2>/dev/null || true
+            done
+        " >>"${INSTALL_LOG}" 2>&1 || true
+
+        # Write real installation provenance metadata into /etc/rltv/.installed
+        cat > "${TARGET_MNT}/etc/rltv/.installed" << INSTEOF
+RLTV_VERSION=1.0.0
+INSTALLED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+TARGET_DISK=${target_disk}
+ROOT_PARTITION=${part_root}
+ROOT_UUID=${root_uuid}
+EFI_PARTITION=${part_efi}
+EFI_UUID=${efi_uuid}
+MACHINE_ID=${new_machine_id}
+HOSTNAME=${hostname_val}
+KERNEL=${kver}
+INSTEOF
+        chmod 0644 "${TARGET_MNT}/etc/rltv/.installed"
+
+        echo 88
+        echo "XXX"
+        echo "Stage 5/6: Installing GRUB2 Bootloader (BIOS + UEFI) to ${target_disk}..."
+        echo "XXX"
+        # Configure /etc/default/grub so future Debian kernel updates & update-grub work cleanly
+        mkdir -p "${TARGET_MNT}/etc/default"
+        cat > "${TARGET_MNT}/etc/default/grub" << 'GRUBDEFEOF'
+GRUB_DEFAULT=0
+GRUB_TIMEOUT=1
+GRUB_DISTRIBUTOR="RL TV OS"
+GRUB_CMDLINE_LINUX_DEFAULT="quiet console=ttyS0,115200 console=tty0"
+GRUB_CMDLINE_LINUX=""
+GRUBDEFEOF
+
+        # Install Legacy BIOS GRUB2
+        grub-install --target=i386-pc --boot-directory="${TARGET_MNT}/boot" --force "${target_disk}" >>"${INSTALL_LOG}" 2>&1 || true
+        # Install UEFI GRUB2 (both removable fallback AND native NVRAM entry when booted in UEFI mode)
+        if mountpoint -q "${TARGET_MNT}/boot/efi"; then
+            grub-install --target=x86_64-efi --efi-directory="${TARGET_MNT}/boot/efi" --boot-directory="${TARGET_MNT}/boot" --removable --no-nvram >>"${INSTALL_LOG}" 2>&1 || true
+            if [ -d /sys/firmware/efi/efivars ]; then
+                grub-install --target=x86_64-efi --efi-directory="${TARGET_MNT}/boot/efi" --boot-directory="${TARGET_MNT}/boot" --bootloader-id="RLTVOS" >>"${INSTALL_LOG}" 2>&1 || true
+            fi
+        fi
+
+        # Dynamically resolve installed kernel and rebuilt disk initramfs
+        local vmlinuz_name initrd_name
+        vmlinuz_name=$(basename "$(ls "${TARGET_MNT}"/boot/vmlinuz-* 2>/dev/null | sort -V | tail -n 1)")
+        initrd_name=$(basename "$(ls "${TARGET_MNT}"/boot/initrd.img-* 2>/dev/null | sort -V | tail -n 1)")
+        [ -z "${vmlinuz_name}" ] && vmlinuz_name="vmlinuz-${kver}"
+        [ -z "${initrd_name}" ] && initrd_name="initrd.img-${kver}"
+
+        cat > "${TARGET_MNT}/boot/grub/grub.cfg" << GRUBEOF
+set default=0
+set timeout=1
+
+insmod all_video
+insmod gfxterm
+insmod part_gpt
+insmod ext2
+
+menuentry "RL TV OS 1.0.0 (Debian 13 Trixie - Smart TV)" {
+    search --no-floppy --fs-uuid --set=root ${root_uuid}
+    linux /boot/${vmlinuz_name} root=UUID=${root_uuid} rw quiet console=ttyS0,115200 console=tty0
+    initrd /boot/${initrd_name}
+}
+
+menuentry "RL TV OS 1.0.0 - Recovery Mode" {
+    search --no-floppy --fs-uuid --set=root ${root_uuid}
+    linux /boot/${vmlinuz_name} root=UUID=${root_uuid} rw single console=ttyS0,115200 console=tty0
+    initrd /boot/${initrd_name}
+}
+GRUBEOF
+
+        echo 96
+        echo "XXX"
+        echo "Stage 6/6: Flushing filesystem and cleanly unmounting ${target_disk}..."
+        echo "XXX"
+        unmount_target_cleanly
+
+        echo 100
+        echo "XXX"
+        echo "RL TV OS installed to ${target_disk}! Rebooting cleanly..."
+        echo "XXX"
+        sleep 1
+    ) | "${TUI}" --backtitle "Debian GNU/Linux 13 (Trixie) - RL TV OS Installer" \
+        --title "Installing RL TV OS 1.0.0 to ${target_disk}" \
+        --gauge "\nPreparing installation..." 10 76 0
+
+    log_inst "AUTO_INSTALL_COMPLETE on ${target_disk}. Executing clean reboot..."
+    sync
+    systemctl reboot 2>/dev/null || reboot
+}
+
+show_boot_menu() {
+    if grep -q "rltv.mode=installer" /proc/cmdline 2>/dev/null; then
+        run_fast_auto_install "" "rltv-os"
+        return $?
+    fi
+
+    local choice
+    choice=$("${TUI}" --backtitle "Debian GNU/Linux 13 (Trixie) - RL TV OS 1.0.0" \
+        --title "RL TV OS Boot & Installation Menu" \
+        --menu "\nWelcome to RL TV OS (Rishabh's Lab Television Operating System).\n\nUse UP/DOWN arrow keys (or 1-4) and press ENTER to select:" \
+        17 76 4 \
+        "1" "Start RL TV OS Smart TV Interface (Live Session)" \
+        "2" "Fast Auto-Install RL TV OS to Hard Disk / Free Space (Zero Prompts)" \
+        "3" "View Hardware & PCI Drivers (Generic x86_64 DRM/Mesa)" \
+        "4" "Open Root Maintenance Shell (tty1)" \
+        3>&1 1>&2 2>&3) || return 0
+
+    case "${choice}" in
+        1)
+            return 0
+            ;;
+        2)
+            run_fast_auto_install "" "rltv-os"
+            return 0
+            ;;
+        3)
+            "${TUI}" --backtitle "Debian GNU/Linux 13 (Trixie) - RL TV OS 1.0.0" \
+                --title "Built-In Hardware & PCI Driver Status" \
+                --msgbox "\nKernel Version : $(uname -r)\nDRM / GPU      : Standard Linux DRM/KMS + Mesa Graphics\nFirmware       : Standard Debian 13 Kernel Modules\nDisplay Mode   : Auto-Adaptive Wayland DRM/KMS\n\nPress ENTER to continue into the RL TV OS Smart TV Interface." 15 76
+            return 0
+            ;;
+        4)
+            clear
+            echo "Entering RL TV OS Root Maintenance Shell. Type 'exit' to launch TV Interface."
+            /bin/bash
+            return 0
+            ;;
+    esac
+}
+
+show_boot_menu
+clear

@@ -1,0 +1,24 @@
+[Unit]
+Description=RL TV OS Wayland Television Kiosk Compositor & Launcher
+After=systemd-user-sessions.service rltv-backend.service seatd.service systemd-udevd.service
+Wants=rltv-backend.service seatd.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/rltv
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal+console
+StandardError=journal+console
+ExecStartPre=/bin/chvt 1
+ExecStart=/opt/rltv/system/wayland/rltv-session.sh
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target graphical.target

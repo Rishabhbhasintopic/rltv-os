@@ -1,0 +1,15 @@
+[Unit]
+Description=RL TV OS Crash Recovery & Network Reconnect Watchdog
+After=rltv-backend.service rltv-kiosk.service
+
+[Service]
+Type=simple
+User=root
+ExecStart=/opt/rltv/system/scripts/rltv-watchdog.sh
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

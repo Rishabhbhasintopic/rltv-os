@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+CTRL_DIR="/run/rltv"
+LOCK_DIR="${CTRL_DIR}/locks"
+TARGET_FILE="${CTRL_DIR}/switch-target"
+PID_FILE="${CTRL_DIR}/supervisor.pid"
+ACTIVE_FILE="${CTRL_DIR}/active-app"
+LOG_FILE="/var/lib/rltv/auth-diagnostics.log"
+PROFILES_ROOT="${RLTV_PROFILES_ROOT:-/home/rltv/.config/rltv-profiles}"
+
+mkdir -p "${CTRL_DIR}" "${LOCK_DIR}" 2>/dev/null || true
+chmod 700 "${LOCK_DIR}" 2>/dev/null || true
+echo "$$" > "${PID_FILE}"
+
+CURRENT_APP="launcher"
+CURRENT_QUERY=""
+CHILD_PID=""
+SHUTTING_DOWN=0
+SWITCH_REQUESTED=0
+STOPPING_CHILD=0
+INTENTIONAL_STOP=0
+CRASH_COUNT=0
+LAST_CRASH_TS=0
+
+log_sup() {
+    local ts
+    ts=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+    printf "[%s] [SUPERVISOR] %s\n" "$ts" "$*" >> "$LOG_FILE" 2>/dev/null || true
+    logger -t rltv-supervisor "$*" 2>/dev/null || true
+}
+
+normalize_slug() {
+    case "$1" in
+        primevideo|prime-video) echo "prime-video" ;;
+        youtube|netflix|jiohotstar|sonyliv|spotify|plex|jellyfin|browser|launcher) echo "$1" ;;
+        web:*) echo "$1" ;;
+        native:*) echo "$1" ;;
+        kodi) echo "kodi" ;;
+        *) echo "launcher" ;;
+    esac
+}
+
+upper_token() {
+    echo "$1" | tr "a-z-" "A-Z_"
+}
+
+stop_current_child() {
+    local app_name="$1"
+    local reason="${2:-APP_SWITCH}"
+    if [ "${STOPPING_CHILD}" -eq 1 ]; then
+        log_sup "WARN: Duplicate stop_current_child suppressed for service=${app_name} reason=${reason}"
+        return 0
+    fi
+    STOPPING_CHILD=1
+    INTENTIONAL_STOP=1
+
+    local slug
+    slug=$(normalize_slug "${app_name}")
+    local pdir="${PROFILES_ROOT}/${slug}"
+    local pid_snapshot="${CHILD_PID:-none}"
+
+    if [ -n "${CHILD_PID}" ] && kill -0 "${CHILD_PID}" 2>/dev/null; then
+        log_sup "ACTIVE_SERVICE_IDENTIFIED service=${slug} pid=${pid_snapshot} profile=${pdir} reason=${reason}"
+        if [ -x /usr/local/sbin/rltv-graceful-browser-stop ] && [ "${slug}" != "kodi" ] && [[ "${slug}" != native:* ]]; then
+            # Delegate Chromium graceful shutdown EXCLUSIVELY to rltv-graceful-browser-stop
+            # (signals ONLY the root browser process so NetworkService/StorageService commit Cookies & IndexedDB!)
+            sudo -n /usr/local/sbin/rltv-graceful-browser-stop "${slug}" "${reason}" 2>/dev/null || \
+                /usr/local/sbin/rltv-graceful-browser-stop "${slug}" "${reason}" 2>/dev/null || true
+        else
+            log_sup "CHROMIUM_STOP_REQUESTED service=${slug} pid=${pid_snapshot} profile=${pdir} reason=${reason}"
+            if [ "${slug}" = "kodi" ] || [[ "${slug}" == native:* ]]; then
+                kill -TERM "${CHILD_PID}" 2>/dev/null || true
+            else
+                kill -INT "${CHILD_PID}" 2>/dev/null || true
+            fi
+            for _ in $(seq 1 40); do
+                kill -0 "${CHILD_PID}" 2>/dev/null || break
+                sleep 0.2
+            done
+            if kill -0 "${CHILD_PID}" 2>/dev/null; then
+                kill -KILL "${CHILD_PID}" 2>/dev/null || true
+            fi
+            log_sup "CHROMIUM_STOP_COMPLETED service=${slug} pid=${pid_snapshot} profile=${pdir} reason=${reason}"
+        fi
+        wait "${CHILD_PID}" 2>/dev/null || true
+    fi
+    CHILD_PID=""
+    STOPPING_CHILD=0
+}
+
+on_shutdown() {
+    SHUTTING_DOWN=1
+    log_sup "Received shutdown signal; flushing active service=${CURRENT_APP} reason=SYSTEM_SHUTDOWN"
+    stop_current_child "${CURRENT_APP}" "SYSTEM_SHUTDOWN"
+    if [ -x /usr/local/sbin/rltv-graceful-browser-stop ]; then
+        sudo -n /usr/local/sbin/rltv-graceful-browser-stop --all "SYSTEM_SHUTDOWN" 2>/dev/null || true
+    fi
+    exit 0
+}
+
+on_switch_signal() {
+    SWITCH_REQUESTED=1
+}
+
+trap on_shutdown TERM INT HUP
+trap on_switch_signal USR1
+
+log_sup "RL TV App Supervisor started (PID=$$, user=$(id -un), WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-unset}, DBUS=${DBUS_SESSION_BUS_ADDRESS:-unset})"
+
+PREVIOUS_APP=""
+LAST_TRANSITION_REASON="SESSION_START"
+
+while [ "${SHUTTING_DOWN}" -eq 0 ]; do
+    SWITCH_REQUESTED=0
+    INTENTIONAL_STOP=0
+    CUR_SLUG=$(normalize_slug "${CURRENT_APP}")
+    CUR_PROFILE="${PROFILES_ROOT}/${CUR_SLUG}"
+    echo "${CUR_SLUG}" > "${ACTIVE_FILE}"
+
+    log_sup "Starting service=${CUR_SLUG} profile=${CUR_PROFILE} reason=${LAST_TRANSITION_REASON}"
+    /usr/local/bin/rltv-launch-app "${CUR_SLUG}" "${CURRENT_QUERY}" &
+    CHILD_PID=$!
+    CURRENT_QUERY=""
+
+    if [ "${CUR_SLUG}" = "launcher" ] && [ "${LAST_TRANSITION_REASON}" = "HOME_TRANSITION" ]; then
+        log_sup "LAUNCHER_RESTORED service=launcher pid=${CHILD_PID} profile=${CUR_PROFILE} previous_service=${PREVIOUS_APP}"
+    fi
+
+    while kill -0 "${CHILD_PID}" 2>/dev/null; do
+        if [ "${SHUTTING_DOWN}" -eq 1 ]; then
+            break
+        fi
+        if [ "${SWITCH_REQUESTED}" -eq 1 ] || [ -f "${TARGET_FILE}" ]; then
+            if [ -f "${TARGET_FILE}" ]; then
+                RAW_TARGET=$(cat "${TARGET_FILE}" 2>/dev/null || echo "")
+                rm -f "${TARGET_FILE}" 2>/dev/null || sudo -n rm -f "${TARGET_FILE}" 2>/dev/null || true
+                if [ -n "${RAW_TARGET}" ]; then
+                    IFS="|" read -r NEXT_APP NEXT_QUERY NEXT_REASON <<< "${RAW_TARGET}"
+                    NEXT_SLUG=$(normalize_slug "${NEXT_APP}")
+                    NEXT_QUERY="${NEXT_QUERY:-}"
+                    NEXT_REASON="${NEXT_REASON:-APP_SWITCH}"
+                    NEXT_PROFILE="${PROFILES_ROOT}/${NEXT_SLUG}"
+
+                    # Idempotency guard: pressing HOME while already on launcher MUST NOT kill/relaunch launcher!
+                    if [ "${NEXT_SLUG}" = "${CUR_SLUG}" ] && [ -z "${NEXT_QUERY}" ] && [ "${NEXT_REASON}" != "USER_RESTART" ]; then
+                        log_sup "No-op switch ignored: service=${CUR_SLUG} already active (reason=${NEXT_REASON})"
+                        SWITCH_REQUESTED=0
+                        continue
+                    fi
+
+                    if [ "${NEXT_SLUG}" != "launcher" ]; then
+                        TOKEN=$(upper_token "${NEXT_SLUG}")
+                        log_sup "${TOKEN}_RELAUNCH_REQUESTED service=${NEXT_SLUG} profile=${NEXT_PROFILE} previous_service=${CUR_SLUG} reason=${NEXT_REASON}"
+                    fi
+
+                    PREVIOUS_APP="${CUR_SLUG}"
+                    LAST_TRANSITION_REASON="${NEXT_REASON}"
+                    stop_current_child "${CUR_SLUG}" "${NEXT_REASON}"
+                    CURRENT_APP="${NEXT_SLUG}"
+                    CURRENT_QUERY="${NEXT_QUERY}"
+                    CRASH_COUNT=0
+                    break
+                fi
+            fi
+            SWITCH_REQUESTED=0
+        fi
+        sleep 0.15
+    done
+
+    if [ "${SHUTTING_DOWN}" -eq 1 ]; then
+        break
+    fi
+
+    # Crash recovery runs ONLY when the child exited unexpectedly (NEVER after intentional HOME/app switch!)
+    if [ "${INTENTIONAL_STOP}" -eq 0 ] && [ -n "${CHILD_PID}" ]; then
+        wait "${CHILD_PID}"
+        RC=$?
+        CHILD_PID=""
+        if [ "${RC}" -ne 0 ]; then
+            NOW_TS=$(date +%s)
+            log_sup "WARN: service=${CUR_SLUG} exited unexpectedly (code=${RC}); preserving profile=${CUR_PROFILE} and recovering"
+            if [ $((NOW_TS - LAST_CRASH_TS)) -lt 20 ]; then
+                CRASH_COUNT=$((CRASH_COUNT + 1))
+            else
+                CRASH_COUNT=1
+            fi
+            LAST_CRASH_TS=$NOW_TS
+            if [ "${CRASH_COUNT}" -ge 3 ] && [ "${CUR_SLUG}" != "launcher" ]; then
+                log_sup "WARN: Repeated crashes in service=${CUR_SLUG}; returning to launcher without modifying profile=${CUR_PROFILE}"
+                PREVIOUS_APP="${CUR_SLUG}"
+                LAST_TRANSITION_REASON="CRASH_FALLBACK"
+                CURRENT_APP="launcher"
+                CRASH_COUNT=0
+            else
+                LAST_TRANSITION_REASON="CRASH_RECOVERY"
+            fi
+            sleep 0.8
+        else
+            # Normal voluntary exit (e.g. Kodi Quit) returns cleanly to launcher
+            if [ "${CUR_SLUG}" != "launcher" ]; then
+                PREVIOUS_APP="${CUR_SLUG}"
+                LAST_TRANSITION_REASON="APP_EXIT_TO_HOME"
+                CURRENT_APP="launcher"
+            fi
+        fi
+    fi
+done

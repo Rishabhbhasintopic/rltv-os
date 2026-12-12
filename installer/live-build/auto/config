@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -e
+
+lb config noauto \
+    --architectures amd64 \
+    --distribution trixie \
+    --archive-areas "main contrib non-free-firmware" \
+    --binary-images iso-hybrid \
+    --bootloaders "grub-efi" \
+    --chroot-filesystem squashfs \
+    --debian-installer none \
+    --iso-application "RL TV OS 1.0.0" \
+    --iso-publisher "Rishabhs Lab" \
+    --iso-volume "RL_TV_OS_1_0_0" \
+    --bootappend-live "boot=live components quiet splash username=rltv hostname=rltv-os" \
+    "${@}"
