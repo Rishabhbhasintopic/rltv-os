@@ -2,11 +2,11 @@
 
 RLTV OS turns a 64-bit Intel or AMD PC into a TV system. Connect the PC to a display over HDMI and use a remote to move between streaming apps, local media and settings. The system runs Debian 13, a React launcher, Chromium web apps and native Kodi.
 
-**[Download RLTV OS 1.5 Stable](https://github.com/Rishabhbhasintopic/rltv-os/releases/tag/v1.5.0)** · [Installer ISO](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.5.0/RL-TV-OS-1.5.0-amd64.iso) · [Install and recover](docs/RELEASE-1.5.md)
+**[Download RLTV OS 1.5 Stable](https://github.com/Rishabhbhasintopic/rltv-os/releases/tag/v1.5.0)** · [Installer R2 ISO](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.5.0/RL-TV-OS-1.5.0-r2-amd64.iso) · [USB and Proxmox guide](docs/INSTALL.md) · [Release and recovery](docs/RELEASE-1.5.md)
 
 Already running 1.1.2 or later? Open **Settings → Software Updates**, select **Stable** and check for **1.5.0**. Beta 3 testers can use the same steps. The signed update keeps profiles and settings. Use **Restore** with your recovery snapshot to go back.
 
-For a new installation, try the live USB session first. **Back up the target disk before installing. The installer can erase it.** The ISO excludes Widevine, so some services with protected content may be unavailable.
+For a new installation, use Installer R2 and try the live USB session first. On the disk confirmation screen, press Right or Down to select Install, then Enter or OK. The Y shortcut is disabled. **Back up the target disk before installing. The installer can erase it.** The ISO excludes Widevine, so some services with protected content may be unavailable.
 
 This open-source snapshot covers version `1.5.0`, including the redesigned Settings and Quick controls, customizable screensaver and the fix for slow display probes.
 

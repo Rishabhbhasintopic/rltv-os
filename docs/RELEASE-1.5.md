@@ -2,7 +2,13 @@
 
 RLTV OS 1.5.0 is available for 64-bit Intel and AMD PCs. The installer and the signed Stable update use the same launcher tested on a physical TV in Beta 3.
 
-[Download the 1.5 ISO](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.5.0/RL-TV-OS-1.5.0-amd64.iso) · [SHA-256](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.5.0/RL-TV-OS-1.5.0-amd64.iso.sha256) · [Website](https://rltv.rishabhslab.in/) · [Source](https://github.com/Rishabhbhasintopic/rltv-os/tree/v1.5.0)
+[Download Installer R2](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.5.0/RL-TV-OS-1.5.0-r2-amd64.iso) · [SHA-256](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.5.0/RL-TV-OS-1.5.0-r2-amd64.iso.sha256) · [Website](https://rltv.rishabhslab.in/) · [Installer source](https://github.com/Rishabhbhasintopic/rltv-os/tree/installer-1.5.0-r2)
+
+## Installer R2
+
+[Windows, Linux, macOS and Proxmox setup guide](https://github.com/Rishabhbhasintopic/rltv-os/blob/installer-1.5.0-r2/docs/INSTALL.md) · [Direct ISO download](https://rltv.rishabhslab.in/downloads/RL-TV-OS-1.5.0-r2-amd64.iso)
+
+Use **Installer R2** for new installations. If you have the original 1.5 USB, rewrite it with R2. This revision changes disk confirmation only. The installed OS and signed OTA remain at 1.5.0.
 
 ## What's new
 
@@ -18,10 +24,10 @@ On version 1.1.2 or later, open **Settings → Software Updates**. On older buil
 
 ## Install from USB
 
-1. Download `RL-TV-OS-1.5.0-amd64.iso` and its `.sha256` file. On Linux, verify them in the same directory with `sha256sum -c RL-TV-OS-1.5.0-amd64.iso.sha256`.
-2. Write the ISO to a spare USB drive. This erases the USB drive. Boot from USB and choose **Try live** to check your display, remote and audio.
-3. **Back up your data and use a spare target disk. Installation can erase the disk and replace its bootloader.** Reboot from USB and choose **Install**. Check the disk name and capacity. The confirmation defaults to **No**.
-4. When the PC restarts, remove the USB drive and boot from the installed disk.
+1. Download `RL-TV-OS-1.5.0-r2-amd64.iso` and its `.sha256` file. On Linux, verify them in the same directory with `sha256sum -c RL-TV-OS-1.5.0-r2-amd64.iso.sha256`.
+2. Use [Rufus](https://rufus.ie/en/) on Windows (select DD Image mode if prompted), or [balenaEtcher](https://etcher.balena.io/) on Linux and macOS. This erases the USB drive. In Proxmox VE, upload the ISO to ISO storage, then attach it as a virtual CD/DVD. Choose **Try live** to check the display, remote and audio.
+3. **Back up your data and use a spare target disk. Installation can erase the disk and replace its bootloader.** Reboot from USB and choose **Install**. Check the disk name and capacity. The confirmation starts on **Cancel**. Press **Right** or **Down** to highlight **Install** and **Enter / OK** to confirm. Left or Up selects Cancel. Esc returns to disk selection. Y cannot start installation.
+4. When the PC restarts, remove the USB drive or eject the virtual ISO and boot from the installed disk.
 
 The installer creates a fresh system identity and SSH host keys. It has no shared login password. This ISO excludes Google's Widevine module. Some DRM-protected streams may not play without it. The OTA leaves existing Widevine installations in place. HDMI-CEC and streaming support depend on your hardware and provider.
 
@@ -38,6 +44,6 @@ Rollback restores the previous OTA version. It cannot recover a disk erased by a
 ## SHA-256
 
 ```text
-feee024903e5978fe97c1c2f9cfe3e0028921ad1da91f1721fc2c41e6a1fbf5d  RL-TV-OS-1.5.0-amd64.iso
+871dd120e72e3a8a24e0265e75a1d70cb9bb2a0b5dc39c8107fad874074401d2  RL-TV-OS-1.5.0-r2-amd64.iso
 276e45bc3f948c60e5179ec4db43cd78c961a295596d892d67311ea107d76b67  rltv-os-1.5.0-amd64.tar.gz
 ```

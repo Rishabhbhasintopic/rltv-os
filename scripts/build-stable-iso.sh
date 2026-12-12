@@ -8,7 +8,10 @@ version="$(cat "$repo/system/configuration/version")"
 [[ $EUID = 0 && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 base=$(realpath "${1:?Supply the original RL-TV-OS-1.3.0-amd64.iso}")
 out="$repo/dist/$version"
-name="RL-TV-OS-$version-amd64.iso"
+# Installer revisions do not change the installed OS version or OTA channel.
+image_version="$version"
+if [[ "$version" == 1.5.0 ]]; then image_version="$version-r2"; fi
+name="RL-TV-OS-$image_version-amd64.iso"
 package="rltv-os-$version-amd64.tar.gz"
 test ! -e "$out/$name"
 echo "1dc1de3fcc20e6af43e520729e6daad67b5d532b6a8aac1fc5a7d89d7838b54d  $base" | sha256sum -c -
@@ -81,6 +84,8 @@ if find "$root" \( -iname '*waydroid*' -o -iname '*widevinecdm*' -o -name 'rinix
     exit 1
 fi
 awk -F: '$2 !~ /^[!*]/ {exit 1}' "$root/etc/shadow"
+test -s "$root/opt/rltv/system/scripts/rltv-install-confirm.py"
+chroot "$root" /usr/bin/python3 -IB -c 'import curses, evdev'
 cat > "$disc/boot/grub/grub.cfg" <<CFG
 set default=0
 set timeout=6
@@ -94,7 +99,7 @@ menuentry "RLTV OS $version - Try live" {
     linux /boot/vmlinuz boot=live components quiet rltv.mode=live username=rltv hostname=rltv-os console=ttyS0,115200 console=tty0
     initrd /boot/initrd.img
 }
-menuentry "Install RLTV OS $version - choose a disk and confirm" {
+menuentry "Install RLTV OS $image_version - choose a disk and confirm" {
     linux /boot/vmlinuz boot=live components quiet rltv.mode=installer username=rltv hostname=rltv-os console=ttyS0,115200 console=tty0
     initrd /boot/initrd.img
 }
@@ -104,7 +109,7 @@ menuentry "RLTV OS $version - HDMI compatibility (1280x720)" {
 }
 CFG
 mksquashfs "$root" "$disc/live/filesystem.squashfs" -noappend -no-progress -comp zstd -Xcompression-level 8 -processors 4
-grub-mkrescue -o "$build/$name" "$disc" -- -volid "RLTV_OS_${version//./_}"
+grub-mkrescue -o "$build/$name" "$disc" -- -volid "RLTV_OS_${image_version//[.-]/_}"
 xorriso -indev "$build/$name" -report_el_torito plain > "$build/boot.txt"
 grep -q BIOS "$build/boot.txt"
 grep -q UEFI "$build/boot.txt"

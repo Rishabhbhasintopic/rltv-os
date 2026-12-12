@@ -144,21 +144,32 @@ run_fast_auto_install() {
     local hostname_val="${2:-rltv-os}"
 
     log_inst "Selecting destination disk"
-    local -a choices=()
-    local disk
-    while read -r disk; do
-        choices+=("$disk" "$(lsblk -dno SIZE,MODEL "$disk")")
-    done < <(available_disks)
-    if [ "${#choices[@]}" -eq 0 ]; then
-        "${TUI}" --msgbox "No unused target disk found. Connect a spare drive of at least 9 GiB." 9 70
-        return 0
-    fi
-    target_disk=$("${TUI}" --title "Install RL TV OS ${RLTV_VERSION}" \
-        --menu "Select a spare disk. Back up all data before installing." 15 74 6 \
-        "${choices[@]}" 3>&1 1>&2 2>&3) || return 0
-    "${TUI}" --defaultno --title "Confirm installation" \
-        --yesno "Install RL TV OS to ${target_disk} ($(lsblk -dno SIZE,MODEL "$target_disk"))?\n\nThis may ERASE ALL DATA on that disk and replace its bootloader. Select No to cancel." 12 75 || return 0
+    local -a choices
+    local disk details
+    while true; do
+        choices=()
+        while read -r disk; do
+            choices+=("$disk" "$(lsblk -dno SIZE,MODEL "$disk")")
+        done < <(available_disks)
+        if [ "${#choices[@]}" -eq 0 ]; then
+            "${TUI}" --msgbox "No unused target disk found. Connect a spare drive of at least 9 GiB." 9 70
+            return 0
+        fi
+        target_disk=$("${TUI}" --title "Install RL TV OS ${RLTV_VERSION}" \
+            --menu "Select a spare disk. Back up all data before installing." 15 74 6 \
+            "${choices[@]}" 3>&1 1>&2 2>&3) || return 0
+        details=$(lsblk -dno SIZE,MODEL "$target_disk") || return 1
+        # dialog --yesno accepts a single Y and ignores vertical arrows.
+        # Only the dedicated confirmation screen can authorize a write.
+        /usr/bin/python3 -I /opt/rltv/system/scripts/rltv-install-confirm.py "$target_disk" "$details"
+        case $? in
+            0) break ;;
+            10) continue ;;
+            *) log_inst "Confirmation stopped. No disk changes made."; return 1 ;;
+        esac
+    done
     available_disks | grep -Fx "$target_disk" >/dev/null || return 1
+    [ "$(lsblk -dno SIZE,MODEL "$target_disk")" = "$details" ] || return 1
 
     log_inst "Starting 6-stage RL TV OS installation on ${target_disk}"
 
