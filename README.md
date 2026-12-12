@@ -4,6 +4,15 @@ RLTV OS turns a 64-bit Intel or AMD PC into a TV system. Connect the PC to a dis
 
 This repository contains the open-source snapshot for version `1.5.0-beta.2`. Read the [release notes](docs/RELEASE-1.5-BETA-2.md) for the upgrade path, changes and restore procedure.
 
+## See RLTV OS in 30 seconds
+
+<a href="https://youtu.be/qfGC5WWodf0"><img src="https://rltv.rishabhslab.in/videos/rltv-os-1-5.jpg" alt="Play the RLTV OS 1.5 Beta 2 tour on YouTube" width="72%"></a>
+<a href="https://www.youtube.com/shorts/EuGIS0XrKm8"><img src="https://rltv.rishabhslab.in/videos/rltv-shorts.jpg" alt="Watch the vertical tour on YouTube Shorts" width="22.8%"></a>
+
+[**Watch on YouTube**](https://youtu.be/qfGC5WWodf0) · [Watch the Short](https://www.youtube.com/shorts/EuGIS0XrKm8) · [Rishabh’s Lab channel](https://www.youtube.com/@RishabhsLab) · [Try the interactive demo](https://rltv.rishabhslab.in/)
+
+Which remote or mini PC would you like us to test next? Tell us in the video comments, or [open an issue](https://github.com/Rishabhbhasintopic/rltv-os/issues) with your hardware and the steps to reproduce a problem.
+
 ## Follow a button press
 
 1. The [input manager](system/input-manager) handles remote buttons. The [navigation engine](launcher/src/navigation/NavigationEngine.ts) decides where focus moves.
@@ -48,4 +57,3 @@ Running `python3 scripts/build-beta-ota.py` at the repository root after the lau
 ## License
 
 RLTV OS project code is available under the [MIT License](LICENSE). Third-party software, fonts, services, names and logos retain their respective licenses and ownership. The [Manrope font license](launcher/public/fonts/Manrope-OFL.txt) accompanies the font. Streaming providers control their own services, playback requirements and subscriptions.
-
