@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build an unsigned beta payload from a freshly built launcher and TV runtime."""
+"""Build an unsigned stable or beta payload from a freshly built launcher and TV runtime."""
 import gzip
 import hashlib
 import json
@@ -48,8 +48,8 @@ def payload():
 
 def main():
     version = (ROOT / "system/configuration/version").read_text().strip()
-    if not re.fullmatch(r"\d+\.\d+\.\d+-beta\.\d+", version):
-        raise SystemExit("Expected a beta version")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-beta\.\d+)?", version):
+        raise SystemExit("Expected X.Y.Z or X.Y.Z-beta.N")
     if version != json.loads((ROOT / "launcher/package.json").read_text())["version"]:
         raise SystemExit("Launcher and OS versions differ")
     out = ROOT / "dist" / version

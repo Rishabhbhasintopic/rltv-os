@@ -1,8 +1,14 @@
-# RLTV OS · 1.5 Beta 2
+# RLTV OS · 1.5 Stable
 
 RLTV OS turns a 64-bit Intel or AMD PC into a TV system. Connect the PC to a display over HDMI and use a remote to move between streaming apps, local media and settings. The system runs Debian 13, a React launcher, Chromium web apps and native Kodi.
 
-This repository contains the open-source snapshot for version `1.5.0-beta.2`. Read the [release notes](docs/RELEASE-1.5-BETA-2.md) for the upgrade path, changes and restore procedure.
+**[Download RLTV OS 1.5 Stable](https://github.com/Rishabhbhasintopic/rltv-os/releases/tag/v1.5.0)** · [Installer ISO](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.5.0/RL-TV-OS-1.5.0-amd64.iso) · [Install and recover](docs/RELEASE-1.5.md)
+
+Already running 1.1.2 or later? Open **Settings → Software Updates**, select **Stable** and check for **1.5.0**. Beta 3 testers can use the same steps. The signed update keeps profiles and settings. Use **Restore** with your recovery snapshot to go back.
+
+For a new installation, try the live USB session first. **Back up the target disk before installing. The installer can erase it.** The ISO excludes Widevine, so some services with protected content may be unavailable.
+
+This open-source snapshot covers version `1.5.0`, including the redesigned Settings and Quick controls, customizable screensaver and the fix for slow display probes.
 
 ## See RLTV OS in 30 seconds
 
@@ -23,7 +29,7 @@ Which remote or mini PC would you like us to test next? Tell us in the video com
 
 The [OTA client](system/ota/rltv_ota_engine.py) checks the release manifest, verifies the signature against a [public key](system/configuration/ota-signing.pub) and checks the downloaded package. The [apply helper](system/scripts/rltv-ota-apply) manages installation and rollback. The [update server](ota-server) and [recovery tests](scripts/verify-beta-ota.py) are included.
 
-The released amd64 Beta 2 archive has SHA-256 `b172a5e043ebf0e27dca866cfb9f9fb05b1801436467aa28c82959633d98d443`. Install updates through **Settings → Software Updates** on a supported device. A matching recovery snapshot is required for rollback.
+The released amd64 OTA archive has SHA-256 `276e45bc3f948c60e5179ec4db43cd78c961a295596d892d67311ea107d76b67`. You can compare both release files with the [published checksums](docs/RELEASE-1.5.md#sha-256).
 
 ## Run the launcher locally
 
@@ -44,7 +50,7 @@ npm run build
 NODE_OPTIONS=--no-experimental-webstorage npm test
 ```
 
-The Web Storage flag lets Vitest use jsdom storage on newer Node versions. The production build and all 22 launcher tests passed with Node 26.0.0.
+The Web Storage flag lets Vitest use jsdom storage on newer Node versions. The production build and all 25 launcher tests passed with Node 26.0.0.
 
 ## What the snapshot includes
 
@@ -52,7 +58,9 @@ The [installer](installer), [build scripts](scripts), [system services](system/s
 
 This snapshot omits private development history, lab configuration, deployment state, signing secrets, old website builds and test screenshots. It replaces machine-specific paths and network addresses with portable defaults. The development QEMU and Compose examples bind to localhost.
 
-Running `python3 scripts/build-beta-ota.py` at the repository root after the launcher build produces an unsigned package. In our comparison, 76 of its 78 files matched the release byte for byte, including the compiled launcher. The two differences were the two installed copies of `rltv-launch-app`, where a workstation-specific fallback path was replaced with a relative path. The archive checksum therefore differs. A self-built package cannot be installed as an official signed update.
+Running `python3 scripts/build-beta-ota.py` from the repository root after the launcher build produces the 1.5.0 package. The archive built from this public snapshot matched the official OTA byte for byte. Only the release server signs the manifest.
+
+The [ISO build script](scripts/build-stable-iso.sh) requires a Linux build host, root, the checksum-pinned 1.3.0 installer as a Debian base, the launcher build and the OTA archive. ISO creation embeds timestamps. Use the published SHA-256 to verify the distributed image.
 
 ## License
 

@@ -41,13 +41,15 @@ import {
   CustomWebsite,
   DEFAULT_HOME_CONFIG,
   HomeConfig,
-  ScreensaverMode,
+  WeatherInfo,
   v11Bridge
 } from "../services/v11Bridge";
+import { AmbientStudio, Modes } from "./AmbientStudio";
 import { V11SettingsPanels } from "./V11SettingsPanels";
 import {
   DARK_WALLPAPERS,
   LIGHT_WALLPAPERS,
+  getWallpaperById,
   SCREENSAVER_TIMEOUT_OPTIONS
 } from "../services/wallpapers";
 import {
@@ -70,6 +72,7 @@ import { RemoteKeyEventLog } from "../navigation/NavigationEngine";
 
 export type SettingsCategory =
   | "display"
+  | "screensaver"
   | "audio"
   | "network"
   | "applications"
@@ -82,17 +85,6 @@ export type SettingsCategory =
   | "updates"
   | "diagnostics";
 
-const SCREENSAVER_MODE_OPTIONS: { id: ScreensaverMode; label: string }[] = [
-  { id: "clock_waves", label: "Clock & Waves" },
-  { id: "weather", label: "Weather" },
-  { id: "calendar", label: "Calendar" },
-  { id: "music", label: "Now Playing" },
-  { id: "smarthome", label: "Smart Home" },
-  { id: "network", label: "Network" },
-  { id: "minimal_clock", label: "Minimal Clock" },
-  { id: "scenic", label: "Scenic" }
-];
-
 const HOME_SECTION_LABELS: Record<string, string> = {
   hero: "Featured Spotlight",
   pinned: "Pinned Apps",
@@ -102,6 +94,9 @@ const HOME_SECTION_LABELS: Record<string, string> = {
 
 interface SettingsScreenProps {
   telemetry: SystemTelemetry;
+  weather?: WeatherInfo | null;
+  previewVisible: boolean;
+  onFocusCategory: (id: SettingsCategory) => void;
   overscanPx: number;
   volume: number;
   muted: boolean;
@@ -151,20 +146,38 @@ interface SettingsScreenProps {
 const CATEGORIES: { id: SettingsCategory; label: string; icon: React.ReactNode }[] = [
   { id: "display", label: "Display", icon: <Monitor className="w-4 h-4" /> },
   { id: "audio", label: "Audio", icon: <Volume2 className="w-4 h-4" /> },
+  { id: "screensaver", label: "Screensaver", icon: <Clock /> },
   { id: "network", label: "Network", icon: <Wifi className="w-4 h-4" /> },
   { id: "remote", label: "Remote", icon: <Gamepad2 className="w-4 h-4" /> },
-  { id: "system", label: "System", icon: <Info className="w-4 h-4" /> },
   { id: "applications", label: "Applications", icon: <LayoutGrid className="w-4 h-4" /> },
   { id: "streaming", label: "Streaming", icon: <Tv className="w-4 h-4" /> },
   { id: "connectivity", label: "Connectivity", icon: <Smartphone className="w-4 h-4" /> },
   { id: "smarthome", label: "Smart Home", icon: <HomeIcon className="w-4 h-4" /> },
   { id: "performance", label: "Performance", icon: <Gauge className="w-4 h-4" /> },
+  { id: "system", label: "System", icon: <Info className="w-4 h-4" /> },
   { id: "updates", label: "Software Updates", icon: <Download className="w-4 h-4" /> },
   { id: "diagnostics", label: "Diagnostics", icon: <Activity className="w-4 h-4" /> }
 ];
 
+// A broken diagnostic response must leave Home and the category rail usable.
+class PanelBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <div role="alert" className="space-y-5">
+      <h2>Unable to load this panel</h2>
+      <p>Choose another category or try loading these settings again.</p>
+      <button type="button" className="rounded-xl border px-6" onClick={() => this.setState({failed:false})}>Try again</button>
+    </div>;
+  }
+}
+
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   telemetry,
+  weather,
+  previewVisible,
+  onFocusCategory,
   overscanPx,
   volume,
   muted,
@@ -245,9 +258,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [weatherCityDraft, setWeatherCityDraft] = useState<string>(homeConfig.weatherCity || "New Delhi");
   const [greetingDraft, setGreetingDraft] = useState<string>(homeConfig.greetingName || "Rishabh");
 
+  const hardwareRequest = React.useRef(0);
   const refreshHardwareStatus = useCallback(async () => {
+    const id = ++hardwareRequest.current;
     const res = await systemBridge.fetchHardwareStatus();
-    if (res) {
+    if (id !== hardwareRequest.current) return;
+    if (res?.cec) {
       setHwStatus(res);
       setCecEnabled(res.cec.enabled);
       setCecAutoPowerOn(res.cec.autoPowerOn);
@@ -258,7 +274,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   useEffect(() => {
     if (category === "display") {
-      refreshHardwareStatus();
+      const timer = window.setTimeout(refreshHardwareStatus, 200);
+      return () => { clearTimeout(timer); hardwareRequest.current++; };
     }
   }, [category, refreshHardwareStatus]);
 
@@ -269,6 +286,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       cecAutoStandby?: boolean;
       cecVolumeControl?: boolean;
     }) => {
+      hardwareRequest.current++;
       if (typeof patch.cecEnabled === "boolean") setCecEnabled(patch.cecEnabled);
       if (typeof patch.cecAutoPowerOn === "boolean") setCecAutoPowerOn(patch.cecAutoPowerOn);
       if (typeof patch.cecAutoStandby === "boolean") setCecAutoStandby(patch.cecAutoStandby);
@@ -277,9 +295,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       if (res.cec) {
         setHwStatus((prev) => (prev ? { ...prev, cec: res.cec! } : prev));
       }
-      setCecMsg("HDMI-CEC preference saved");
+      setCecMsg(res.ok ? "HDMI-CEC preference saved" : "Could not save HDMI-CEC settings");
+      if (!res.ok) void refreshHardwareStatus();
     },
-    []
+    [refreshHardwareStatus]
   );
 
   const handleCecAction = useCallback(
@@ -461,11 +480,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       refreshRemoteAccess();
     } else if (category === "updates" || (category === "system" && systemSubTab === "updates")) {
       refreshOtaStatus();
+    } else if (category === "system") {
+      refreshOtaStatus();
     } else if (category === "remote") {
       v11Bridge.getRemoteDevices().then((r) => {
         if (r) {
-          setRemoteDevices(r.devices || []);
-          setRemoteBatteries(r.batteries || []);
+          setRemoteDevices(Array.isArray(r.devices) ? r.devices : []);
+          setRemoteBatteries(Array.isArray(r.batteries) ? r.batteries : []);
         }
       });
     }
@@ -515,22 +536,24 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     setScanningWifi(true);
     setWifiStatusMsg("");
     const list = await systemBridge.scanWifi();
-    setWifiList(list);
+    setWifiList(Array.isArray(list) ? list : []);
     setScanningWifi(false);
   }, []);
 
   const refreshAudioSinks = useCallback(async () => {
     setLoadingSinks(true);
     const res = await systemBridge.fetchAudioSinks();
-    setAudioSinks(res.sinks);
+    setAudioSinks(Array.isArray(res?.sinks) ? res.sinks : []);
     setLoadingSinks(false);
   }, []);
 
   useEffect(() => {
     if (category === "network") {
-      runWifiScan();
+      const timer = window.setTimeout(runWifiScan, 180);
+      return () => clearTimeout(timer);
     } else if (category === "audio") {
-      refreshAudioSinks();
+      const timer = window.setTimeout(refreshAudioSinks, 180);
+      return () => clearTimeout(timer);
     }
   }, [category, runWifiScan, refreshAudioSinks]);
 
@@ -562,7 +585,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     setAudioStatusMsg(`Switching output to ${sink.description}...`);
     const res = await systemBridge.selectAudioSink(sink.id);
     if (res.sinks && res.sinks.length > 0) {
-      setAudioSinks(res.sinks);
+      setAudioSinks(Array.isArray(res?.sinks) ? res.sinks : []);
     } else {
       await refreshAudioSinks();
     }
@@ -588,10 +611,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   return (
     <div
       data-testid="settings-screen"
-      className="h-full flex gap-6 pt-2 pb-4 animate-view-fade"
+      className="tv-settings animate-view-fade"
     >
-      {/* Left Minimal Glass Sidebar */}
-      <aside className={`w-64 shrink-0 rounded-3xl backdrop-blur-xl border p-3 flex flex-col gap-1 overflow-y-auto ${cardBg}`}>
+      <aside className="settings-rail" aria-label="Settings categories">
         {CATEGORIES.map((cat, idx) => {
           const active = category === cat.id;
           return (
@@ -605,39 +627,41 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               data-active={active ? "true" : "false"}
               data-focus-row={idx + 1}
               data-focus-col={0}
-              onClick={() => setCategory(cat.id)}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold tv-spring ${
-                active
-                  ? activePill
-                  : isDark
-                  ? "text-zinc-300 hover:bg-white/10"
-                  : "text-zinc-600 hover:bg-white/80"
-              }`}
+              onClick={() => { setCategory(cat.id); onFocusCategory(cat.id); }}
             >
               {cat.icon}
-              <span>{cat.label}</span>
+              <span>{cat.label}</span>{active && <span aria-hidden="true" className="rail-mark"/>}
             </button>
           );
         })}
       </aside>
 
-      {/* Right Content Card */}
-      <section data-focus-zone="settings-content" className={`flex-1 rounded-3xl backdrop-blur-xl border p-8 overflow-y-auto ${cardBg}`}>
+      <section key={category} data-focus-zone="settings-content" className="settings-body" aria-label={CATEGORIES.find(c => c.id === category)?.label}>
+        <PanelBoundary>
+        {category === "screensaver" && <AmbientStudio previewVisible={previewVisible} config={homeConfig} save={onSaveHomeConfig}
+            wallpaper={getWallpaperById(theme, isDark ? wallpaperDark : wallpaperLight)}
+            timeout={screensaverTimeoutSeconds} setTimeoutSeconds={onChangeScreensaverTimeout}
+            start={onPreviewScreensaver} weather={weather} audioSink={telemetry.activeAudioSink}
+            wifiSsid={telemetry.wifiSsid} ipAddress={telemetry.ipAddress}
+            isOnline={!!(telemetry.wifiConnected || telemetry.ethernetConnected || telemetry.ipAddress)}/>}
         {category === "display" && (
           <div data-testid="settings-panel-display" className="space-y-7 animate-view-fade">
-            <div>
-              <h2 className={`text-2xl font-bold ${titleCls}`}>Display & Appearance</h2>
-              <p className={`text-sm mt-1 ${subCls}`}>
-                Active viewport:{" "}
-                {typeof window !== "undefined" ? `${window.innerWidth} × ${window.innerHeight}` : "Auto"}
-              </p>
-            </div>
+            <header className="display-title">
+              <div>
+                <h2>Display</h2>
+                <p>{window.innerWidth} × {window.innerHeight} <span>·</span> {isDark ? "Dark" : "Light"} mode</p>
+              </div>
+              <button type="button" data-testid="open-studio" onClick={() => {
+                setCategory("screensaver");
+                onFocusCategory("screensaver");
+              }}><Sparkles/>Customize screensaver</button>
+            </header>
 
             {/* Theme Mode: Manual Light / Manual Dark / Auto Night Mode Schedule */}
             <div>
               <div className="flex items-center justify-between mb-3">
                 <div className={`text-sm font-semibold ${isDark ? "text-zinc-200" : "text-zinc-800"}`}>
-                  Appearance & Night Mode
+                  Appearance
                 </div>
                 <span data-testid="night-mode-status-badge" className={`text-xs font-medium ${subCls}`}>
                   {themeMode === "auto"
@@ -645,10 +669,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     : `Manual • ${isDark ? "Dark Mode" : "Light Mode"}`}
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-3 max-w-2xl">
+              <div className="theme-tiles grid grid-cols-3 gap-3">
                 <button
                   type="button"
                   data-testid="theme-btn-light"
+                  aria-pressed={themeMode === "manual" && !isDark}
                   data-focus-id="theme-btn-light"
                   data-focus-scope="root"
                   data-focus-row={1}
@@ -664,6 +689,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <button
                   type="button"
                   data-testid="theme-btn-dark"
+                  aria-pressed={themeMode === "manual" && isDark}
                   data-focus-id="theme-btn-dark"
                   data-focus-scope="root"
                   data-focus-row={1}
@@ -679,6 +705,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <button
                   type="button"
                   data-testid="theme-btn-auto"
+                  aria-pressed={themeMode === "auto"}
                   data-focus-id="theme-btn-auto"
                   data-focus-scope="root"
                   data-focus-row={1}
@@ -778,11 +805,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     <span>TV Brightness</span>
                   </div>
                   <p className={`text-xs mt-0.5 ${subCls}`}>
-                    Backend:{" "}
-                    <strong>
-                      {brightnessBackend === "ddcutil" ? "HDMI DDC/CI Hardware Backlight" : "Smooth System Dimmer"}
-                    </strong>
-                    {" "}• Works across Launcher & streaming apps
+                    {brightnessBackend === "ddcutil" ? "Display backlight · HDMI DDC/CI" : "Software dimmer"}
                   </p>
                 </div>
                 <span data-testid="tv-brightness-value" className={`text-xl font-bold tabular-nums ${titleCls}`}>
@@ -853,15 +876,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <span>{isDark ? "Dark Mode Wallpapers" : "Light Mode Wallpapers"}</span>
                 </div>
                 <span className={`text-xs ${subCls}`}>
-                  Calm ambient backdrops • Saved per theme
+                  Saved separately for light and dark mode
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-6 gap-3.5">
                 {(isDark ? DARK_WALLPAPERS : LIGHT_WALLPAPERS).map((wp, idx) => {
                   const selectedId = isDark ? wallpaperDark : wallpaperLight;
                   const isSelected = selectedId === wp.id;
-                  const gridRow = 2 + Math.floor(idx / 3);
-                  const gridCol = (idx % 3) + 1;
+                  const gridRow = 2;
+                  const gridCol = idx + 1;
                   return (
                     <button
                       key={wp.id}
@@ -898,28 +921,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                           </div>
                         )}
                       </div>
-                      <div
-                        className={`px-3 py-2 flex items-center justify-between ${
-                          isDark ? "bg-[#12141e]/95" : "bg-white/95"
-                        }`}
-                      >
-                        <div>
-                          <div className={`text-xs font-semibold ${titleCls}`}>{wp.name}</div>
-                          <div className={`text-[11px] ${subCls}`}>{wp.palette}</div>
-                        </div>
-                        {isSelected && (
-                          <span className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? "text-emerald-400" : "text-emerald-700"}`}>
-                            Active
-                          </span>
-                        )}
-                      </div>
+                      <span className="wallpaper-name">{wp.name}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Ambient Screensaver (Clock & Running Waves) */}
+
             <div data-testid="screensaver-settings" className={`p-4 rounded-2xl border ${tileBg}`}>
               <div className="flex items-center justify-between gap-4 mb-3">
                 <div>
@@ -928,7 +937,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     <span>Ambient Screensaver</span>
                   </div>
                   <p className={`text-xs mt-0.5 ${subCls}`}>
-                    Shows living-room clock and flowing waves when screen stays unused.
+                    Start after
                     {" "}
                     Current:{" "}
                     <strong data-testid="screensaver-timeout-label">
@@ -1027,7 +1036,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   }`}
                 >
                   {hwStatus?.cec.adapterDetected
-                    ? `CEC Ready (${hwStatus.cec.adapters[0]})`
+                    ? `CEC Ready (${hwStatus.cec.adapters?.[0] || "HDMI"})`
                     : hwStatus?.cec.cecInstalled
                     ? "Waiting for CEC Adapter"
                     : "CEC Ready (Software Fallback)"}
@@ -1105,42 +1114,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               )}
             </div>
 
-            {/* Ambient Screensaver Mode Selector (v1.1 — 8 Modes) */}
-            <div data-testid="screensaver-mode-card" className={`p-5 rounded-2xl border space-y-3 ${tileBg}`}>
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-sm font-semibold">Ambient Dashboard Screensaver Mode</div>
-                  <div className={`text-xs mt-0.5 ${subCls}`}>
-                    Choose what displays when the TV enters idle ambient mode.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={onPreviewScreensaver}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold ${activePill}`}
-                >
-                  Preview Mode
-                </button>
-              </div>
-              <div className="grid grid-cols-4 gap-2">
-                {SCREENSAVER_MODE_OPTIONS.map((m) => {
-                  const selected = (homeConfig.screensaverMode || "clock_waves") === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      data-testid={`screensaver-mode-${m.id}`}
-                      onClick={() => onSaveHomeConfig({ screensaverMode: m.id })}
-                      className={`py-2 px-3 rounded-xl text-xs font-semibold border tv-spring ${
-                        selected ? activePill + " border-transparent" : tileBg
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <Modes config={homeConfig} save={onSaveHomeConfig}/>
 
             {/* Home Screen Layout & Weather Personalization */}
             <div data-testid="home-layout-card" className={`p-5 rounded-2xl border space-y-4 ${tileBg}`}>
@@ -1258,10 +1232,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <div data-testid="settings-panel-audio" className="space-y-6 animate-view-fade">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className={`text-2xl font-bold ${titleCls}`}>Audio & Output</h2>
+                <h2 className={`text-2xl font-bold ${titleCls}`}>Audio</h2>
                 <p className={`text-sm mt-1 ${subCls}`}>
-                  {muted ? "Muted" : `Master Volume: ${volume}%`}
-                  {telemetry.activeAudioSink ? ` • ${telemetry.activeAudioSink}` : ""}
+                  {telemetry.activeAudioSink || "Default audio output"}
                 </p>
               </div>
               <span
@@ -1489,9 +1462,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <div data-testid="settings-panel-remote" className="space-y-6 animate-view-fade">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <h2 className={`text-2xl font-bold ${titleCls}`}>Remote Control & Custom Buttons</h2>
+                <h2 className={`text-2xl font-bold ${titleCls}`}>Remote control</h2>
                 <p className={`text-sm mt-1 ${subCls}`}>
-                  Assign any remote or keyboard button to launch an app or run a TV action anywhere.
+                  Assign shortcuts to your remote or keyboard.
                 </p>
               </div>
               <button
@@ -1696,7 +1669,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h2 className={`text-2xl font-bold ${titleCls}`}>System</h2>
-                <p className={`text-sm mt-1 ${subCls}`}>RL TV OS {otaStatus?.currentVersion || "1.0.1"} • Debian 13 (Trixie)</p>
+                <p className={`text-sm mt-1 ${subCls}`}>RL TV OS {otaStatus?.currentVersion || ""} • Debian 13 (Trixie)</p>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -2356,9 +2329,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         {category === "updates" && (
           <div data-testid="settings-panel-updates" className="space-y-6 animate-view-fade">
             <div>
-              <h2 className={`text-2xl font-bold ${titleCls}`}>Software Updates (OTA)</h2>
+              <h2 className={`text-2xl font-bold ${titleCls}`}>Software Updates</h2>
               <p className={`text-sm mt-1 ${subCls}`}>
-                Cryptographically verified Ed25519 updates with atomic rollback protection. Switch channels between Stable and Beta below.
+                Choose a channel and check for a signed update.
               </p>
             </div>
             <div data-testid="settings-panel-ota" className="space-y-5 animate-view-fade">
@@ -2590,7 +2563,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             onToast={onToast}
           />
         )}
+        </PanelBoundary>
       </section>
+      <footer className="settings-legend">
+        <kbd>↑ ↓</kbd> Browse <kbd>→</kbd> Open <kbd>OK</kbd> Select <kbd>Back</kbd> Return
+      </footer>
     </div>
   );
 };

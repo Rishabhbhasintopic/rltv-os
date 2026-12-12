@@ -146,6 +146,8 @@ def _audio_env() -> Dict[str, str]:
         if not cand:
             continue
         p = Path(cand)
+        if not os.access(p, os.X_OK):
+            continue
         if (p / "pipewire-0").exists() or (p / "pulse" / "native").exists():
             env["XDG_RUNTIME_DIR"] = cand
             if (p / "pulse" / "native").exists():
@@ -1158,9 +1160,8 @@ class UniversalAppAdapterManager:
                     break
 
         live_vol = self._read_live_system_volume()
-        if live_vol is not None:
-            self.volume_percent = int(live_vol["volume"])
-            self.muted = bool(live_vol["muted"])
+        # A probe can finish after a remote volume change. It must never
+        # overwrite the state managed by the volume commands.
 
         sinks = self.list_audio_sinks()
         active_sink = ""
@@ -1186,8 +1187,8 @@ class UniversalAppAdapterManager:
             "ipAddress": ip_addr,
             "dnsServer": ", ".join(dns_list),
             "gpuModel": gpu_model,
-            "volumePercent": self.volume_percent,
-            "muted": self.muted,
+            "volumePercent": int(live_vol["volume"]) if live_vol is not None else self.volume_percent,
+            "muted": bool(live_vol["muted"]) if live_vol is not None else self.muted,
             "activeAudioSink": active_sink,
             "audioSinks": sinks,
             "theme": self.theme,
@@ -1240,8 +1241,41 @@ async def cors_middleware(request: web.Request, handler):
         return res
 
 
+class BackendIO:
+    """Run slow device calls away from aiohttp. Share concurrent reads, never writes."""
+
+    def __init__(self):
+        self._reads = {}
+        self._settings_lock = asyncio.Lock()
+
+    async def probe(self, key, fn, *args, **kwargs):
+        task = self._reads.get(key)
+        if task is None:
+            task = asyncio.create_task(asyncio.to_thread(fn, *args, **kwargs))
+            self._reads[key] = task
+
+            def done(finished):
+                self._reads.pop(key, None)
+                if not finished.cancelled():
+                    finished.exception()  # The last client may already have disconnected.
+
+            task.add_done_callback(done)
+        return await asyncio.shield(task)
+
+    async def change(self, fn, *args, **kwargs):
+        # Keep volume deltas and atomic state writes ordered even if the HTTP
+        # client times out while the OS command is still running.
+        async def run():
+            async with self._settings_lock:
+                return await asyncio.to_thread(fn, *args, **kwargs)
+
+        return await asyncio.shield(run())
+
+
 def create_app() -> web.Application:
     manager = UniversalAppAdapterManager()
+    manager.io = BackendIO()
+
     @web.middleware
     async def no_cache_middleware(request: web.Request, handler):
         resp = await handler(request)
@@ -1265,19 +1299,23 @@ def create_app() -> web.Application:
     app = web.Application(middlewares=[cors_middleware, loopback_guard_middleware, no_cache_middleware])
     app["manager"] = manager
 
+    async def handle_health(_request: web.Request) -> web.Response:
+        # Liveness only. Never touch DDC, CEC, audio, disk or the network here.
+        return web.json_response({"ok": True})
+
     async def handle_telemetry(request: web.Request) -> web.Response:
-        return web.json_response(manager.get_telemetry())
+        return web.json_response(await manager.io.probe("telemetry", manager.get_telemetry))
 
     async def handle_wifi_scan(request: web.Request) -> web.Response:
-        return web.json_response({"networks": manager.scan_wifi()})
+        return web.json_response({"networks": await manager.io.probe("wifi", manager.scan_wifi)})
 
     async def handle_wifi_connect(request: web.Request) -> web.Response:
         body = await request.json()
-        return web.json_response(manager.connect_wifi(body.get("ssid", ""), body.get("password", "")))
+        return web.json_response(await asyncio.to_thread(manager.connect_wifi, body.get("ssid", ""), body.get("password", "")))
 
     async def handle_audio_volume(request: web.Request) -> web.Response:
         body = await request.json()
-        res = manager.set_audio_volume(
+        res = await manager.io.change(manager.set_audio_volume,
             volume=body.get("volume"),
             muted=body.get("muted"),
             delta=body.get("delta"),
@@ -1293,15 +1331,16 @@ def create_app() -> web.Application:
         return web.json_response(res)
 
     async def handle_audio_sinks(request: web.Request) -> web.Response:
-        sinks = manager.list_audio_sinks()
+        sinks = await manager.io.probe("sinks", manager.list_audio_sinks)
+        active = next((s for s in sinks if s.get("active")), sinks[0] if sinks else {})
         return web.json_response({
             "sinks": sinks,
-            "activeAudioSink": manager.get_active_sink_description(),
+            "activeAudioSink": active.get("description") or active.get("name") or "",
         })
 
     async def handle_audio_sink_select(request: web.Request) -> web.Response:
         body = await request.json()
-        res = manager.set_audio_sink(str(body.get("sinkId", "")))
+        res = await manager.io.change(manager.set_audio_sink, str(body.get("sinkId", "")))
         if res.get("ok"):
             await manager.broadcast({
                 "type": "VOLUME_OSD",
@@ -1319,7 +1358,7 @@ def create_app() -> web.Application:
         body = await request.json()
         prev_theme = manager.theme
         prev_brightness = manager.brightness_percent
-        res = manager.update_display_settings(
+        res = await manager.io.change(manager.update_display_settings,
             theme=str(body["theme"]) if "theme" in body else None,
             theme_mode=str(body["themeMode"]) if "themeMode" in body else None,
             night_schedule_type=str(body["nightScheduleType"]) if "nightScheduleType" in body else None,
@@ -1335,13 +1374,13 @@ def create_app() -> web.Application:
         if "theme" in body or "themeMode" in body or manager.theme != prev_theme:
             await manager.broadcast({"type": "THEME_CHANGE", "theme": manager.theme, "themeMode": manager.theme_mode})
         if manager.brightness_percent != prev_brightness or "brightnessPercent" in body or "brightnessMode" in body:
-            bstat = manager.hw.get_brightness_status(manager.brightness_percent, manager.brightness_mode)
+            bstat = await asyncio.to_thread(manager.hw.get_brightness_status, manager.brightness_percent, manager.brightness_mode)
             await manager.broadcast({"type": "BRIGHTNESS_OSD", **bstat, "theme": manager.theme})
         await manager.broadcast({"type": "SETTINGS_CHANGE", **res})
         return web.json_response(res)
 
-    async def handle_hardware_status(request: web.Request) -> web.Response:
-        return web.json_response({
+    def read_hardware_status():
+        return {
             "tvPower": manager.hw.get_tv_power_status(),
             "cec": manager.hw.get_cec_status(
                 enabled=manager.cec_enabled,
@@ -1356,11 +1395,14 @@ def create_app() -> web.Application:
                 end_time=manager.night_end_time,
             ),
             "themeMode": manager.theme_mode,
-        })
+        }
+
+    async def handle_hardware_status(request: web.Request) -> web.Response:
+        return web.json_response(await manager.io.probe("hardware", read_hardware_status))
 
     async def handle_hardware_cec(request: web.Request) -> web.Response:
         body = await request.json()
-        status = manager.update_cec_settings(
+        status = await manager.io.change(manager.update_cec_settings,
             cec_enabled=body["cecEnabled"] if isinstance(body.get("cecEnabled"), bool) else None,
             cec_auto_power_on=body["cecAutoPowerOn"] if isinstance(body.get("cecAutoPowerOn"), bool) else None,
             cec_auto_standby=body["cecAutoStandby"] if isinstance(body.get("cecAutoStandby"), bool) else None,
@@ -1369,20 +1411,20 @@ def create_app() -> web.Application:
         action = str(body.get("action", "")).strip()
         cmd_res = None
         if action == "wake":
-            cmd_res = await asyncio.to_thread(manager.set_tv_power, "on")
+            cmd_res = await manager.io.change(manager.set_tv_power, "on")
             await manager.broadcast({"type": "TV_POWER_STATE", **cmd_res})
         elif action == "active_source":
-            cmd_res = manager.hw.switch_active_source()
+            cmd_res = await manager.io.change(manager.hw.switch_active_source)
         elif action == "standby":
-            cmd_res = await asyncio.to_thread(manager.set_tv_power, "off")
+            cmd_res = await manager.io.change(manager.set_tv_power, "off")
             await manager.broadcast({"type": "TV_POWER_STATE", **cmd_res})
         elif action in ("vol_up", "vol_down", "mute"):
-            cmd_res = manager.hw.cec_tv_volume({"vol_up": "up", "vol_down": "down", "mute": "mute"}[action])
+            cmd_res = await manager.io.change(manager.hw.cec_tv_volume, {"vol_up": "up", "vol_down": "down", "mute": "mute"}[action])
         return web.json_response({"ok": True, "cec": status, "command": cmd_res})
 
     async def handle_hardware_brightness(request: web.Request) -> web.Response:
         body = await request.json()
-        res = manager.set_brightness(
+        res = await manager.io.change(manager.set_brightness,
             percent=body.get("brightnessPercent"),
             delta=body.get("delta"),
             mode=body.get("mode"),
@@ -1403,7 +1445,7 @@ def create_app() -> web.Application:
 
     async def handle_post_bindings(request: web.Request) -> web.Response:
         body = await request.json()
-        res = manager.update_custom_binding(
+        res = await manager.io.change(manager.update_custom_binding,
             key=body.get("key"),
             label=body.get("label"),
             task=body.get("task"),
@@ -1440,31 +1482,31 @@ def create_app() -> web.Application:
             return web.json_response(res)
         if task == "system:toggle_theme":
             next_t = "light" if manager.theme == "dark" else "dark"
-            manager.update_display_settings(theme_mode="manual", theme=next_t)
+            await manager.io.change(manager.update_display_settings, theme_mode="manual", theme=next_t)
             await manager.broadcast({"type": "THEME_CHANGE", "theme": next_t, "themeMode": "manual"})
             return web.json_response({"ok": True, "theme": next_t, "themeMode": "manual"})
         if task in ("system:brightness_up", "system:brightness_down"):
-            res = manager.set_brightness(delta=10 if task == "system:brightness_up" else -10)
+            res = await manager.io.change(manager.set_brightness, delta=10 if task == "system:brightness_up" else -10)
             await manager.broadcast({"type": "BRIGHTNESS_OSD", **res})
             return web.json_response(res)
         if task in ("system:tv_power_toggle", "system:tv_power_on", "system:tv_power_off"):
             act = "toggle" if task == "system:tv_power_toggle" else ("on" if task == "system:tv_power_on" else "off")
-            res = await asyncio.to_thread(manager.set_tv_power, act)
+            res = await manager.io.change(manager.set_tv_power, act)
             await manager.broadcast({"type": "TV_POWER_STATE", **res})
             return web.json_response(res)
         if task == "system:cec_wake":
-            res = await asyncio.to_thread(manager.set_tv_power, "on")
+            res = await manager.io.change(manager.set_tv_power, "on")
             await manager.broadcast({"type": "TV_POWER_STATE", **res})
             return web.json_response(res)
         if task == "system:cec_standby":
-            res = await asyncio.to_thread(manager.set_tv_power, "off")
+            res = await manager.io.change(manager.set_tv_power, "off")
             await manager.broadcast({"type": "TV_POWER_STATE", **res})
             return web.json_response(res)
         if task == "system:voice_toggle":
             await manager.broadcast({"type": "VOICE_PTT", "listening": True, "message": "Voice assistant activated"})
             return web.json_response({"ok": True, "message": "Voice assistant opened"})
         if task in ("system:vol_up", "system:vol_down", "system:mute"):
-            res = manager.set_audio_volume(
+            res = await manager.io.change(manager.set_audio_volume,
                 delta=5 if task == "system:vol_up" else (-5 if task == "system:vol_down" else None),
                 toggle_mute=(task == "system:mute"),
             )
@@ -1477,7 +1519,7 @@ def create_app() -> web.Application:
             })
             return web.json_response(res)
         if task == "system:next_audio_sink":
-            res = manager.cycle_next_audio_sink()
+            res = await manager.io.change(manager.cycle_next_audio_sink)
             if res.get("ok"):
                 await manager.broadcast({
                     "type": "VOLUME_OSD",
@@ -1515,11 +1557,11 @@ def create_app() -> web.Application:
         return web.json_response(res)
 
     async def handle_auth_diagnostics(request: web.Request) -> web.Response:
-        return web.json_response(manager.auth_diag.run_diagnostics())
+        return web.json_response(await manager.io.probe("auth", manager.auth_diag.run_diagnostics))
 
     async def handle_auth_repair(request: web.Request) -> web.Response:
-        res = manager.auth_diag.repair_permissions()
-        res["diagnostics"] = manager.auth_diag.run_diagnostics()
+        res = await asyncio.to_thread(manager.auth_diag.repair_permissions)
+        res["diagnostics"] = await manager.io.probe("auth", manager.auth_diag.run_diagnostics)
         return web.json_response(res)
 
     async def handle_auth_restart_app(request: web.Request) -> web.Response:
@@ -1551,17 +1593,17 @@ def create_app() -> web.Application:
         action = payload.get("action") or payload.get("normalizedAction")
         if action in ("TV_POWER_TOGGLE", "TV_POWER_ON", "TV_POWER_OFF"):
             act = "toggle" if action == "TV_POWER_TOGGLE" else ("on" if action == "TV_POWER_ON" else "off")
-            res = await asyncio.to_thread(manager.set_tv_power, act)
+            res = await manager.io.change(manager.set_tv_power, act)
             await manager.broadcast({"type": "TV_POWER_STATE", **res})
             return web.json_response({"ok": True, "tvPowerResult": res, "broadcasted": len(manager.ws_clients)})
         if action == "SYSTEM_POWER_HOLD":
             asyncio.get_event_loop().run_in_executor(None, manager.graceful_power, "shutdown")
             return web.json_response({"ok": True, "message": "Long-press Power: shutting down TV OS..."})
         if manager.hw.tv_power_state == "standby" and action in ("HOME", "VOL_UP", "VOL_DOWN", "OK"):
-            wake_res = await asyncio.to_thread(manager.set_tv_power, "on")
+            wake_res = await manager.io.change(manager.set_tv_power, "on")
             await manager.broadcast({"type": "TV_POWER_STATE", **wake_res})
         if action in ("VOL_UP", "VOL_DOWN", "MUTE"):
-            vol_res = manager.set_audio_volume(
+            vol_res = await manager.io.change(manager.set_audio_volume,
                 delta=5 if action == "VOL_UP" else (-5 if action == "VOL_DOWN" else None),
                 toggle_mute=(action == "MUTE"),
             )
@@ -1639,6 +1681,7 @@ def create_app() -> web.Application:
             manager.ws_clients.discard(ws)
         return ws
 
+    app.router.add_get("/api/health", handle_health)
     app.router.add_get("/api/telemetry", handle_telemetry)
     app.router.add_get("/api/wifi/scan", handle_wifi_scan)
     app.router.add_post("/api/wifi/connect", handle_wifi_connect)
@@ -1651,7 +1694,7 @@ def create_app() -> web.Application:
     async def handle_hardware_tv_power(request: web.Request) -> web.Response:
         body = await request.json()
         action = str(body.get("action", "toggle")).strip().lower()
-        res = await asyncio.to_thread(manager.set_tv_power, action)
+        res = await manager.io.change(manager.set_tv_power, action)
         await manager.broadcast({"type": "TV_POWER_STATE", **res})
         return web.json_response(res)
 
@@ -1663,7 +1706,7 @@ def create_app() -> web.Application:
         async def _loop():
             while True:
                 try:
-                    changed, _ = manager.apply_auto_night_schedule()
+                    changed, _ = await manager.io.change(manager.apply_auto_night_schedule)
                     if changed:
                         await manager.broadcast({"type": "THEME_CHANGE", "theme": manager.theme, "themeMode": manager.theme_mode})
                 except Exception:
@@ -1709,12 +1752,12 @@ def create_app() -> web.Application:
     app.router.add_post("/api/auth/repair-permissions", handle_auth_repair)
     app.router.add_post("/api/auth/restart-app", handle_auth_restart_app)
     async def handle_remote_access_status(request: web.Request) -> web.Response:
-        return web.json_response(manager.remote_access.get_status())
+        return web.json_response(await manager.io.probe("remote-access", manager.remote_access.get_status))
 
     async def handle_remote_access_control(request: web.Request) -> web.Response:
         body = await request.json()
         action = str(body.get("action", "")).strip().lower()
-        res = manager.remote_access.control_service(action)
+        res = await asyncio.to_thread(manager.remote_access.control_service, action)
         return web.json_response(res)
 
     async def _proxy_ota(method: str, path: str, payload=None, timeout_s: float = 15.0) -> web.Response:

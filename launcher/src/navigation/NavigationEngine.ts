@@ -490,14 +490,7 @@ export class SpatialNavigationEngine {
       }
 
       if (direction === "RIGHT" && contentNodes.length > 0) {
-        // First try same-row right inside content (keeps D-pad tests & aligned panels exact)
-        const sameRowRight = this.moveWithinGrid(currentEl, [...sidebarNodes, ...contentNodes], "RIGHT");
-        if (sameRowRight && getEffectiveZone(sameRowRight) === "settings-content") {
-          const fid = sameRowRight.getAttribute("data-focus-id") || "";
-          this.setFocus(fid);
-          return fid;
-        }
-        // Otherwise jump cleanly to the first focusable control in the right content panel
+        // Each panel starts at its first control, independent of sidebar row.
         const fid = contentNodes[0].getAttribute("data-focus-id") || "";
         this.setFocus(fid);
         return fid;
@@ -571,6 +564,10 @@ export class SpatialNavigationEngine {
       this.setFocus(fid);
       return fid;
     }
+
+    // Quick controls have a complete grid. At its edges don't jump to a
+    // different row (especially the power buttons) via geometric fallback.
+    if (activeScope === "overlay") return this.currentFocusId;
 
     // Stay on a horizontal rail at its ends. Geometry would jump to unrelated rows.
     if (curZone === "dock" && (direction === "LEFT" || direction === "RIGHT")) return this.currentFocusId;

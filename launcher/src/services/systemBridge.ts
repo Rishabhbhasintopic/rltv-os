@@ -595,11 +595,16 @@ class RLTVSystemBridge {
     if (typeof fetch === "undefined" || isJsdom()) return null;
     try {
       const res = await fetch(`${this.backendBaseUrl}/api/hardware/status`, {
-        signal: AbortSignal.timeout(3500)
+        signal: AbortSignal.timeout(12000)
       });
-      if (res.ok) return await res.json();
+      if (res.ok) {
+        const status = await res.json();
+        const cec = status?.cec;
+        if (Array.isArray(cec?.adapters) && ["enabled", "autoPowerOn", "autoStandby", "volumeControl"]
+          .every(k => typeof cec[k] === "boolean")) return status;
+      }
     } catch {
-      // ignore
+      // A slow or unavailable adapter must not take the display panel down.
     }
     return null;
   }
@@ -617,7 +622,7 @@ class RLTVSystemBridge {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(18000)
       });
       if (res.ok) return await res.json();
     } catch {
@@ -639,7 +644,7 @@ class RLTVSystemBridge {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(4000)
+        signal: AbortSignal.timeout(10000)
       });
       if (res.ok) return await res.json();
     } catch {

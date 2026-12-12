@@ -40,6 +40,7 @@ DEFAULT_HOME_CONFIG: Dict[str, Any] = {
     "weatherLon": 77.2090,
     "weatherUnits": "C",
     "screensaverMode": "clock_waves",  # clock_waves | weather | calendar | music | smarthome | network | minimal_clock | scenic
+    "ambient": {},
     "screensaverWidgets": ["clock", "date", "weather"],
 }
 
@@ -168,36 +169,36 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
             await manager.broadcast({"type": "UI_SEARCH", "query": q})
             msg = f"Searching for '{q}'"
         elif kind == "set_volume":
-            vres = manager.set_audio_volume(volume_percent=int(p["percent"]))
+            vres = await manager.io.change(manager.set_audio_volume, volume=int(p["percent"]))
             await manager.broadcast({"type": "VOLUME_OSD", **vres})
             msg = f"Volume set to {vres['volumePercent']}%"
         elif kind == "adjust_volume":
-            vres = manager.set_audio_volume(delta=int(p["delta"]))
+            vres = await manager.io.change(manager.set_audio_volume, delta=int(p["delta"]))
             await manager.broadcast({"type": "VOLUME_OSD", **vres})
             msg = f"Volume {vres['volumePercent']}%"
         elif kind == "toggle_mute":
-            vres = manager.set_audio_volume(toggle_mute=True)
+            vres = await manager.io.change(manager.set_audio_volume, toggle_mute=True)
             await manager.broadcast({"type": "VOLUME_OSD", **vres})
             msg = "Muted" if vres["muted"] else f"Unmuted ({vres['volumePercent']}%)"
         elif kind == "set_brightness":
-            bres = manager.set_brightness(percent=int(p["percent"]))
+            bres = await manager.io.change(manager.set_brightness, percent=int(p["percent"]))
             await manager.broadcast({"type": "BRIGHTNESS_OSD", **bres})
             msg = f"Brightness set to {bres['brightnessPercent']}%"
         elif kind == "adjust_brightness":
-            bres = manager.set_brightness(delta=int(p["delta"]))
+            bres = await manager.io.change(manager.set_brightness, delta=int(p["delta"]))
             await manager.broadcast({"type": "BRIGHTNESS_OSD", **bres})
             msg = f"Brightness {bres['brightnessPercent']}%"
         elif kind == "set_theme":
             t = str(p["theme"])
-            manager.update_display_settings(theme_mode="manual", theme=t)
+            await manager.io.change(manager.update_display_settings, theme_mode="manual", theme=t)
             await manager.broadcast({"type": "THEME_CHANGE", "theme": manager.theme, "themeMode": "manual"})
             msg = f"Switched to {'Dark' if t == 'dark' else 'Light'} Mode"
         elif kind == "set_theme_mode":
-            manager.update_display_settings(theme_mode="auto")
+            await manager.io.change(manager.update_display_settings, theme_mode="auto")
             await manager.broadcast({"type": "THEME_CHANGE", "theme": manager.theme, "themeMode": "auto"})
             msg = "Auto Night Mode enabled"
         elif kind == "switch_audio_output":
-            ares = manager.cycle_next_audio_sink()
+            ares = await manager.io.change(manager.cycle_next_audio_sink)
             if ares.get("ok"):
                 await manager.broadcast({
                     "type": "VOLUME_OSD",
@@ -244,7 +245,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
         voice.last_transcript = intent_obj.raw_text
         voice.last_intent = kind
         voice.last_response = msg
-        voice.last_updated_at = manager.get_telemetry().get("timestamp", "")
+        voice.last_updated_at = (await manager.io.probe("telemetry", manager.get_telemetry)).get("timestamp", "")
         result = {
             "ok": True,
             "intent": kind,
@@ -273,7 +274,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
 
     async def handle_weather(request: web.Request) -> web.Response:
         cfg = get_home_config()
-        res = perf_net.get_weather(
+        res = await asyncio.to_thread(perf_net.get_weather,
             city=str(cfg.get("weatherCity", "New Delhi")),
             lat=float(cfg.get("weatherLat", 28.6139)),
             lon=float(cfg.get("weatherLon", 77.2090)),
@@ -282,7 +283,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
         return web.json_response(res)
 
     async def handle_managed_apps(request: web.Request) -> web.Response:
-        return web.json_response({"apps": streaming.list_managed_apps()})
+        return web.json_response({"apps": await asyncio.to_thread(streaming.list_managed_apps)})
 
     async def handle_app_config(request: web.Request) -> web.Response:
         app_id = request.match_info["appId"]
@@ -295,9 +296,9 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
 
     async def handle_streaming_diag(request: web.Request) -> web.Response:
         svc = request.match_info["service"]
-        tel = manager.get_telemetry()
+        tel = await manager.io.probe("telemetry", manager.get_telemetry)
         port = int(os.environ.get("RLTV_PORT", "8765"))
-        return web.json_response(streaming.run_service_diagnostics(svc, lan_ip=str(tel.get("ipAddress", "")), port=port))
+        return web.json_response(await asyncio.to_thread(streaming.run_service_diagnostics, svc, lan_ip=str(tel.get("ipAddress", "")), port=port))
 
     async def handle_connectivity_config(request: web.Request) -> web.Response:
         body = await request.json()
@@ -305,7 +306,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
             streaming.set_tv_display_name(str(body["tvDisplayName"]))
         if body.get("rotatePin"):
             streaming.rotate_companion_pin()
-        tel = manager.get_telemetry()
+        tel = await manager.io.probe("telemetry", manager.get_telemetry)
         port = int(os.environ.get("RLTV_PORT", "8765"))
         return web.json_response({
             "ok": True,
@@ -361,7 +362,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
 
     # Voice Assistant
     async def handle_voice_status(request: web.Request) -> web.Response:
-        return web.json_response(voice.get_status())
+        return web.json_response(await asyncio.to_thread(voice.get_status))
 
     async def handle_voice_config(request: web.Request) -> web.Response:
         body = await request.json()
@@ -416,8 +417,8 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
 
     # Remote 2.0 diagnostics
     async def handle_remote_devices(request: web.Request) -> web.Response:
-        info = _discover_remotes_and_batteries()
-        info["cec"] = manager.hw.get_cec_status(
+        info = await asyncio.to_thread(_discover_remotes_and_batteries)
+        info["cec"] = await asyncio.to_thread(manager.hw.get_cec_status,
             enabled=manager.cec_enabled,
             auto_power_on=manager.cec_auto_power_on,
             auto_standby=manager.cec_auto_standby,
@@ -476,35 +477,35 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
         body = await request.json()
         if body.get("disconnect"):
             return web.json_response(ha.clear_config())
-        res = ha.configure(str(body.get("serverUrl", "")), body.get("accessToken"))
+        res = await asyncio.to_thread(ha.configure, str(body.get("serverUrl", "")), body.get("accessToken"))
         return web.json_response(res, status=200 if res.get("ok") else 400)
 
     async def handle_ha_test(request: web.Request) -> web.Response:
-        return web.json_response(ha.test_connection())
+        return web.json_response(await asyncio.to_thread(ha.test_connection))
 
     async def handle_ha_entities(request: web.Request) -> web.Response:
-        return web.json_response(ha.discover_entities())
+        return web.json_response(await asyncio.to_thread(ha.discover_entities))
 
     async def handle_ha_action(request: web.Request) -> web.Response:
         body = await request.json()
-        res = ha.call_entity_action(str(body.get("entityId", "")), str(body.get("action", "toggle")))
+        res = await asyncio.to_thread(ha.call_entity_action, str(body.get("entityId", "")), str(body.get("action", "toggle")))
         return web.json_response(res, status=200 if res.get("ok") else 400)
 
     # Performance, Network & A/V Diagnostics
     async def handle_perf_status(request: web.Request) -> web.Response:
         active = manager.get_active_supervised_app()
-        return web.json_response(perf_net.get_performance_snapshot(active_app=active))
+        return web.json_response(await asyncio.to_thread(perf_net.get_performance_snapshot, active_app=active))
 
     async def handle_perf_trim_cache(request: web.Request) -> web.Response:
-        return web.json_response(perf_net.safe_trim_caches())
+        return web.json_response(await asyncio.to_thread(perf_net.safe_trim_caches))
 
     async def handle_net_diag(request: web.Request) -> web.Response:
-        tel = manager.get_telemetry()
-        return web.json_response(perf_net.get_network_diagnostics(tel))
+        tel = await manager.io.probe("telemetry", manager.get_telemetry)
+        return web.json_response(await asyncio.to_thread(perf_net.get_network_diagnostics, tel))
 
     async def handle_av_diag(request: web.Request) -> web.Response:
-        sinks = manager.list_audio_sinks()
-        return web.json_response(perf_net.get_av_diagnostics(sinks))
+        sinks = await manager.io.probe("sinks", manager.list_audio_sinks)
+        return web.json_response(await asyncio.to_thread(perf_net.get_av_diagnostics, sinks))
 
     async def handle_db_backup(request: web.Request) -> web.Response:
         p = db.backup_database(tag="manual")
@@ -532,7 +533,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
                 if result.get("alreadyOnLauncher"):
                     await manager.broadcast({"type": "REMOTE_KEY", "action": "HOME", "deviceName": "Phone Companion"})
             elif action in ("VOL_UP", "VOL_DOWN", "MUTE"):
-                vres = manager.set_audio_volume(
+                vres = await manager.io.change(manager.set_audio_volume,
                     delta=5 if action == "VOL_UP" else (-5 if action == "VOL_DOWN" else None),
                     toggle_mute=(action == "MUTE"),
                 )

@@ -193,10 +193,10 @@ describe("RL TV OS — Minimal UI, Dark Mode, System Volume HUD (0-100%), Audio 
       await new Promise((r) => setTimeout(r, 60));
     });
     act(() => {
-      pressKey("ArrowDown");
-      pressKey("ArrowDown");
-      pressKey("ArrowDown");
-      pressKey("ArrowDown");
+      const system = screen.getByTestId("settings-cat-system");
+      const entries = document.querySelectorAll('[data-focus-group="settings-sidebar"]');
+      for (let i = 0; i < entries.length && system.dataset.focused !== "true"; i++) pressKey("ArrowDown");
+      expect(system).toHaveAttribute("data-focused", "true");
       pressKey("Enter");
     });
     await act(async () => {
@@ -235,10 +235,10 @@ describe("RL TV OS — Minimal UI, Dark Mode, System Volume HUD (0-100%), Audio 
     });
     await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
     act(() => {
-      pressKey("ArrowDown");
-      pressKey("ArrowDown");
-      pressKey("ArrowDown");
-      pressKey("ArrowDown");
+      const system = screen.getByTestId("settings-cat-system");
+      const entries = document.querySelectorAll('[data-focus-group="settings-sidebar"]');
+      for (let i = 0; i < entries.length && system.dataset.focused !== "true"; i++) pressKey("ArrowDown");
+      expect(system).toHaveAttribute("data-focused", "true");
       pressKey("Enter");
     });
     await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
@@ -276,10 +276,10 @@ describe("RL TV OS — Minimal UI, Dark Mode, System Volume HUD (0-100%), Audio 
     });
     await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
     act(() => {
-      pressKey("ArrowDown");
-      pressKey("ArrowDown");
-      pressKey("ArrowDown");
-      pressKey("ArrowDown");
+      const system = screen.getByTestId("settings-cat-system");
+      const entries = document.querySelectorAll('[data-focus-group="settings-sidebar"]');
+      for (let i = 0; i < entries.length && system.dataset.focused !== "true"; i++) pressKey("ArrowDown");
+      expect(system).toHaveAttribute("data-focused", "true");
       pressKey("Enter");
     });
     await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
@@ -463,6 +463,7 @@ describe("RL TV OS — Minimal UI, Dark Mode, System Volume HUD (0-100%), Audio 
     const expectedCats = [
       "display",
       "audio",
+      "screensaver",
       "network",
       "remote",
       "system",

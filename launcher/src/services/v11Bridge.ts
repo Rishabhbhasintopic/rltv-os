@@ -40,6 +40,7 @@ export interface HomeConfig {
   weatherLat: number;
   weatherLon: number;
   weatherUnits: "C" | "F";
+  ambient?: Partial<import("./ambient").AmbientSettings>;
   screensaverMode: ScreensaverMode;
   screensaverWidgets: string[];
   greetingName?: string;
@@ -231,7 +232,7 @@ export const v11Bridge = {
     reqJson<{ ok: boolean; config: HomeConfig }>(
       "/api/home/config",
       { method: "POST", body: JSON.stringify(patch) },
-      { ok: true, config: { ...DEFAULT_HOME_CONFIG, ...patch } }
+      { ok: false, config: { ...DEFAULT_HOME_CONFIG, ...patch } }
     ),
   getWeather: () =>
     reqJson<WeatherInfo>("/api/weather", undefined, {

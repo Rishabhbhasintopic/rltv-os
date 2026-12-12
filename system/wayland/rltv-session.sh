@@ -47,7 +47,7 @@ if command -v pipewire >/dev/null 2>&1 && ! pgrep -u "$(id -u)" -x pipewire >/de
 fi
 
 for i in $(seq 1 40); do
-    if curl -sf http://127.0.0.1:8765/api/telemetry >/dev/null 2>&1; then
+    if curl -sf --max-time 3 http://127.0.0.1:8765/api/health >/dev/null 2>&1; then
         echo "[RLTV-SESSION] rltv-backend is READY on http://127.0.0.1:8765"
         break
     fi
@@ -66,7 +66,6 @@ echo "[RLTV-NET] user: $(id -un) HOME=${HOME} XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR}
 echo "[RLTV-NET] ip: $(ip -br a 2>/dev/null | tr '\n' ';')"
 echo "[RLTV-NET] nmcli: $(nmcli -t -f DEVICE,TYPE,STATE,CONNECTION dev 2>/dev/null | tr '\n' ';')"
 echo "[RLTV-NET] resolv: $(grep nameserver /etc/resolv.conf 2>/dev/null | tr '\n' ';')"
-echo "[RLTV-NET] telemetry: $(curl -sf http://127.0.0.1:8765/api/telemetry 2>/dev/null || true)"
 sudo -n sh -c "cat ${LOG_FILE} > /dev/ttyS0" 2>/dev/null || true
 
 sudo -n mkdir -p /run/rltv /run/rltv/locks /var/lib/rltv 2>/dev/null || true

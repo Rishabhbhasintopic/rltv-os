@@ -1,248 +1,178 @@
 import React, { useEffect, useRef, useState } from "react";
-import { CloudSun, Wifi, WifiOff, Music, Home as HomeIcon, Calendar } from "lucide-react";
-import { UITheme } from "../services/systemBridge";
-import { WallpaperOption } from "../services/wallpapers";
-import { ScreensaverMode, WeatherInfo } from "../services/v11Bridge";
+import { CloudSun, Wifi, WifiOff, Music, Home } from "lucide-react";
+import { AmbientSettings, imageFor, preferences, SCENES } from "../services/ambient";
+import { ScreensaverMode, WeatherInfo, v11Bridge } from "../services/v11Bridge";
+import type { WallpaperOption } from "../services/wallpapers";
 
-interface AmbientScreensaverProps {
+type Props = {
   visible: boolean;
-  theme: UITheme;
   wallpaper: WallpaperOption;
   mode?: ScreensaverMode;
+  settings?: Partial<AmbientSettings>;
   weather?: WeatherInfo | null;
   isOnline?: boolean;
   wifiSsid?: string;
   ipAddress?: string;
-  onWake: () => void;
-}
+  audioSink?: string;
+  preview?: boolean;
+  onWake?: () => void;
+};
 
-export const AmbientScreensaver: React.FC<AmbientScreensaverProps> = ({
-  visible,
-  theme,
-  wallpaper,
-  mode = "clock_waves",
-  weather = null,
-  isOnline = false,
-  wifiSsid = "",
-  ipAddress = "",
-  onWake
-}) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [now, setNow] = useState<Date>(() => new Date());
-  const [drift, setDrift] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const isDark = theme === "dark";
+const scenes = Object.keys(SCENES) as AmbientSettings["scene"][];
+const pad = (n: number) => String(n).padStart(2, "0");
 
+// Fixed-size particles and a capped frame rate keep the same cost on 4K panels.
+function Atmosphere({ scene, motion, preview }: Pick<AmbientSettings, "scene" | "motion"> & {preview: boolean}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (!visible) return;
-    setNow(new Date());
-    const tick = setInterval(() => {
-      const d = new Date();
-      setNow(d);
-      const t = d.getTime() / 45000;
-      setDrift({
-        x: Math.round(Math.sin(t) * 18),
-        y: Math.round(Math.cos(t * 0.7) * 10)
-      });
-    }, 1000);
-    return () => clearInterval(tick);
-  }, [visible]);
-
-  useEffect(() => {
-    if (!visible) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    let ctx: CanvasRenderingContext2D | null = null;
-    try {
-      ctx = canvas.getContext("2d");
-    } catch {
-      ctx = null;
-    }
-    if (!ctx) return;
-
-    let rafId = 0;
-    let width = window.innerWidth || 1920;
-    let height = window.innerHeight || 1080;
-    const resize = () => {
-      width = window.innerWidth || 1920;
-      height = window.innerHeight || 1080;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
-    window.addEventListener("resize", resize);
-
-    const [c1, c2, c3] = wallpaper.waveColors;
-    const waves = [
-      { baseY: 0.67, amp: 34, freq: 0.0022, speed: 0.00052, phase: 0.0, fill: c3, stroke: isDark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.55)" },
-      { baseY: 0.73, amp: 42, freq: 0.0018, speed: -0.00044, phase: 1.8, fill: c2, stroke: isDark ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.65)" },
-      { baseY: 0.79, amp: 32, freq: 0.0026, speed: 0.00068, phase: 3.4, fill: c1, stroke: isDark ? "rgba(255,255,255,0.20)" : "rgba(255,255,255,0.78)" },
-      { baseY: 0.85, amp: 24, freq: 0.0031, speed: -0.00058, phase: 5.1, fill: c2, stroke: isDark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.62)" },
-      { baseY: 0.91, amp: 18, freq: 0.0020, speed: 0.00038, phase: 2.5, fill: c1, stroke: isDark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.48)" }
-    ];
-    const startTime = performance.now();
-    const showWaves = mode !== "minimal_clock" && mode !== "scenic";
-
-    const draw = (ts: number) => {
-      if (!ctx) return;
-      ctx.clearRect(0, 0, width, height);
-      if (showWaves) {
-        const elapsed = ts - startTime;
-        for (let i = 0; i < waves.length; i++) {
-          const w = waves[i];
-          const yCenter = height * w.baseY;
-          const shift = elapsed * w.speed + w.phase;
-          ctx.beginPath();
-          ctx.moveTo(0, height);
-          const step = Math.max(12, Math.floor(width / 120));
-          for (let x = 0; x <= width + step; x += step) {
-            const y = yCenter + Math.sin(x * w.freq + shift) * w.amp + Math.cos(x * w.freq * 0.55 - shift * 0.72) * (w.amp * 0.45);
-            ctx.lineTo(x, y);
-          }
-          ctx.lineTo(width, height);
-          ctx.closePath();
-          const grad = ctx.createLinearGradient(0, yCenter - w.amp * 1.4, 0, height);
-          grad.addColorStop(0, w.fill);
-          grad.addColorStop(1, isDark ? "rgba(6, 8, 14, 0.04)" : "rgba(244, 246, 252, 0.04)");
-          ctx.fillStyle = grad;
-          ctx.fill();
-          ctx.beginPath();
-          for (let x = 0; x <= width + step; x += step) {
-            const y = yCenter + Math.sin(x * w.freq + shift) * w.amp + Math.cos(x * w.freq * 0.55 - shift * 0.72) * (w.amp * 0.45);
-            if (x === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }
-          ctx.strokeStyle = w.stroke;
-          ctx.lineWidth = 1.5;
+    if (motion === "still" || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ||
+        /jsdom/i.test(navigator.userAgent)) return;
+    const c = canvas.current;
+    const ctx = c?.getContext("2d");
+    if (!ctx || !c) return;
+    const w = c.width = preview ? 480 : 1280;
+    const h = c.height = w * 9 / 16;
+    const rain = scene === "cinema";
+    const stars = scene === "fjord" || scene === "orbit";
+    const particles = Array.from({length: rain ? 85 : 58}, () => ({
+      x: Math.random(), y: Math.random(), speed: .3 + Math.random(), r: Math.random() + .4
+    }));
+    let frame = 0, last = -100;
+    function animate(ms: number) {
+      frame = requestAnimationFrame(animate);
+      if (ms - last < (preview ? 90 : 48) || document.hidden || !ctx) return;
+      last = ms;
+      const t = ms * (motion === "gentle" ? .00055 : .0013);
+      ctx.clearRect(0, 0, w, h);
+      // Diffuse light painted separately from the artwork. The image stays sharp.
+      if (scene === "fjord" || scene === "dunes" || scene === "music") {
+        const x = w * (.68 + .12 * Math.cos(t * .21));
+        const y = h * (.29 + .11 * Math.sin(t * .3));
+        const glow = ctx.createRadialGradient(x,y,0,x,y,w * .26);
+        glow.addColorStop(0, scene === "dunes" ? "#ffa44a" : "#38ffc6");
+        glow.addColorStop(1, "transparent");
+        ctx.globalAlpha = .15 + Math.sin(t * .7) * .085;
+        ctx.fillStyle = glow;
+        ctx.fillRect(0,0,w,h);
+      }
+      ctx.fillStyle = scene === "dunes" ? "#ffdfa0" : "#ebfaff";
+      for (const p of particles) {
+        const x = (p.x + (stars ? 0 : t * p.speed * .012)) % 1;
+        const y = stars ? p.y * .55 : (p.y + t * p.speed * (rain ? .43 : .009)) % 1;
+        ctx.globalAlpha = (.45 + .36 * Math.sin(p.speed * t * 1.8 + 30 * p.x)) * (rain ? .44 : .9);
+        ctx.beginPath();
+        if (rain) {
+          ctx.strokeStyle = "#ffc4cf";
+          ctx.moveTo(x * w, y * h);
+          ctx.lineTo(x * w - 2, y * h - h * .026);
           ctx.stroke();
+        } else {
+          ctx.arc(x * w, y * h, w * .0009 * p.r, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
-      rafId = window.requestAnimationFrame(draw);
+      if (stars && t % 14 < 1.5) {
+        const f = (t % 14) / 1.5;
+        const x = w * (.62 - f * .21), y = h * (.03 + f * .21);
+        const streak = ctx.createLinearGradient(x, y, x + w * .08, y - h * .08);
+        streak.addColorStop(0, "white");
+        streak.addColorStop(1, "transparent");
+        ctx.strokeStyle = streak;
+        ctx.globalAlpha = .74 * Math.sin(f * Math.PI);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + w * .08, y - h * .08);
+        ctx.stroke();
+      }
+    }
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
+  }, [scene, motion, preview]);
+  return <canvas ref={canvas} aria-hidden="true" data-testid={preview ? undefined : "screensaver-waves-canvas"}/>;
+}
+
+function Detail({ mode, weather, wifiSsid, isOnline, ipAddress, audioSink, now }: Props & { now: Date }) {
+  const [home, setHome] = useState("Checking Home Assistant…");
+  useEffect(() => {
+    if (mode !== "smarthome") return;
+    let current = true;
+    const refresh = async () => {
+      const status = await v11Bridge.getSmartHomeStatus();
+      if (!current) return;
+      if (!status?.configured) return setHome("Home Assistant not configured");
+      const res = await v11Bridge.getSmartHomeEntities();
+      if (!current) return;
+      const lights = Array.isArray(res?.entities) ? res.entities.filter(e => e.domain === "light") : [];
+      setHome(!res?.ok ? "Home Assistant unavailable" : lights.length ?
+        `${lights.filter(l => l.state === "on").length} of ${lights.length} lights on` : "Home Assistant connected");
     };
+    void refresh();
+    const timer = setInterval(refresh, 60000);
+    return () => { current = false; clearInterval(timer); };
+  }, [mode]);
+  if (mode === "calendar") return <div className="ambient-week">
+    {Array.from({length: 7}, (_, i) => {
+      const day = new Date(now);
+      day.setDate(day.getDate() - (now.getDay() + 6) % 7 + i);
+      return <span key={i} aria-current={day.getDay() === now.getDay() ? "date" : undefined}>
+        {day.toLocaleDateString([], {weekday: "narrow"})}<b>{day.getDate()}</b>
+      </span>;
+    })}
+  </div>;
+  if (mode === "weather") return <div><CloudSun/>{weather?.temperature != null
+    ? `${weather.city}  ·  ${Math.round(weather.temperature)}${weather.units}  ·  ${weather.condition}` : "Weather unavailable"}</div>;
+  if (mode === "network") return <div>{isOnline ? <Wifi/> : <WifiOff/>}
+    {isOnline ? [wifiSsid || "Connected", ipAddress].filter(Boolean).join("  ·  ") : "Offline"}</div>;
+  if (mode === "music") return <div><Music/>{audioSink || "Default audio output"}</div>;
+  if (mode === "smarthome") return <div><Home/>{home}</div>;
+  return null;
+}
 
-    rafId = window.requestAnimationFrame(draw);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", resize);
-    };
-  }, [visible, isDark, wallpaper, mode]);
-
-  if (!visible) return null;
-
-  const hours24 = now.getHours();
-  const hours12 = hours24 % 12 || 12;
-  const minutes = String(now.getMinutes()).padStart(2, "0");
-  const seconds = String(now.getSeconds()).padStart(2, "0");
-  const ampm = hours24 >= 12 ? "PM" : "AM";
-  const dateStr = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
-
-  return (
-    <div
-      data-testid="ambient-screensaver"
-      data-screensaver-mode={mode}
-      role="dialog"
-      aria-label="RL TV Ambient Screensaver"
-      onClick={onWake}
-      onMouseMove={onWake}
-      className={`fixed inset-0 z-50 overflow-hidden select-none cursor-none animate-view-fade ${
-        isDark ? "bg-[#070910] text-white" : "bg-[#eef1f8] text-zinc-900"
-      }`}
-    >
-      <img
-        src={wallpaper.src}
-        alt=""
-        aria-hidden="true"
-        className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${
-          mode === "scenic" ? "opacity-95" : isDark ? "opacity-35 scale-105" : "opacity-65 scale-105"
-        }`}
-      />
-      <div
-        aria-hidden="true"
-        className="absolute inset-0"
-        style={{
-          background: isDark
-            ? mode === "scenic"
-              ? "linear-gradient(180deg, rgba(0,0,0,0.12) 0%, rgba(0,0,0,0.45) 100%)"
-              : "radial-gradient(65% 60% at 50% 34%, rgba(16, 20, 34, 0.25) 0%, rgba(5, 7, 13, 0.86) 100%)"
-            : "radial-gradient(65% 60% at 50% 34%, rgba(255, 255, 255, 0.22) 0%, rgba(232, 237, 248, 0.72) 100%)"
-        }}
-      />
-
-      <canvas
-        ref={canvasRef}
-        data-testid="screensaver-waves-canvas"
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 w-full h-full"
-      />
-
-      <div
-        className="relative z-10 h-full flex flex-col items-center justify-center pb-20 transition-transform duration-1000 ease-out"
-        style={{ transform: `translate3d(${drift.x}px, ${drift.y}px, 0)` }}
-      >
-        <div className={`text-xs font-semibold uppercase tracking-[0.34em] mb-4 ${isDark ? "text-white/50" : "text-zinc-600"}`}>
-          RL TV OS 1.1 • {mode.replace("_", " ")}
+function Scene(props: Props) {
+  const { mode = "clock_waves", wallpaper, preview = false } = props;
+  const prefs = preferences(props.settings);
+  const [now, setNow] = useState(() => new Date());
+  const [slide, setSlide] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    setSlide(0);
+    if (prefs.rotation === "off") return;
+    const interval = {minute: 1, five: 5, fifteen: 15}[prefs.rotation];
+    const timer = setInterval(() => setSlide(i => i + 1), interval * 60000);
+    return () => clearInterval(timer);
+  }, [prefs.rotation, prefs.scene]);
+  const scene = scenes[(scenes.indexOf(prefs.scene) + slide) % scenes.length];
+  const h = now.getHours();
+  const hour = prefs.format === "twelve" ? h % 12 || 12 : pad(h);
+  const position = prefs.position === "drift" ? ["left", "center", "right", "center"][Math.floor(now.getTime() / 90000) % 4] : prefs.position;
+  const time = now.getTime() / 75000;
+  const minimal = mode === "minimal_clock";
+  return <div className={preview ? "ambient-view ambient-mini" : "ambient-view ambient-full"}
+      role={preview ? undefined : "dialog"} aria-label={preview ? undefined : "Screensaver"}
+      data-testid={preview ? "ambient-preview" : "ambient-screensaver"} onClick={props.onWake}
+      data-position={position} data-motion={prefs.motion} data-screensaver-mode={mode} data-scene={scene}>
+    <div className="ambient-art" style={{opacity: {full:1, soft:.6, dim:.3}[prefs.brightness]}}>
+      {slide > 0 && <img key={slide - 1} src={imageFor(scenes[(scenes.indexOf(scene) + scenes.length - 1) % scenes.length], wallpaper.src)} alt=""/>}
+      <img key={slide} src={imageFor(scene, wallpaper.src)} alt=""/>
+      {mode !== "scenic" && <div className="ambient-shade"/>}
+      {!minimal && <Atmosphere scene={scene} motion={prefs.motion} preview={preview}/>}
+      {mode !== "scenic" && <div className="ambient-clock" data-face={prefs.face} data-size={prefs.size}
+          style={{transform: prefs.motion === "still" ? undefined : `translate(${Math.sin(time) * 1.5}cqw, ${Math.cos(time) * 2.2}cqw)`}}>
+        {!minimal && prefs.date !== "off" && <p data-testid={preview ? undefined : "screensaver-clock-date"}>
+          {now.toLocaleDateString([], { weekday: prefs.date === "short" ? "short" : "long", day: "numeric", month: prefs.date === "short" ? "short" : "long" })}
+        </p>}
+        <div className="ambient-time">
+          <span data-testid={preview ? undefined : "screensaver-clock-time"}>{hour}:{pad(now.getMinutes())}</span>
+          <aside>{prefs.format === "twelve" && <b>{h < 12 ? "AM" : "PM"}</b>}
+            {prefs.seconds === "on" && <span>{pad(now.getSeconds())}</span>}</aside>
         </div>
-
-        <div className="flex items-baseline gap-3">
-          <span
-            data-testid="screensaver-clock-time"
-            className={`text-[9rem] leading-none font-extralight tracking-tight tabular-nums ${
-              isDark ? "text-white drop-shadow-[0_12px_40px_rgba(0,0,0,0.65)]" : "text-zinc-900"
-            }`}
-          >
-            {hours12}:{minutes}
-          </span>
-          <div className="flex flex-col items-start justify-end pb-4 gap-1">
-            <span className={`text-2xl font-medium tracking-widest uppercase ${isDark ? "text-white/65" : "text-zinc-600"}`}>{ampm}</span>
-            {mode !== "minimal_clock" && (
-              <span className={`text-xl font-light tabular-nums ${isDark ? "text-white/40" : "text-zinc-500"}`}>:{seconds}</span>
-            )}
-          </div>
-        </div>
-
-        <div data-testid="screensaver-clock-date" className={`mt-4 text-2xl font-light tracking-wide ${isDark ? "text-white/75" : "text-zinc-700"}`}>
-          {dateStr}
-        </div>
-
-        {/* Mode-Specific Ambient Dashboard Widget Pill */}
-        {mode === "weather" && (
-          <div className="mt-6 px-6 py-3 rounded-full bg-white/10 backdrop-blur-xl border border-white/15 flex items-center gap-3 text-lg">
-            <CloudSun className="w-6 h-6 text-amber-300" />
-            <span>{weather?.city || "Local"}: <strong>{weather?.temperature != null ? `${weather.temperature}${weather.units}` : weather?.condition || "Clear"}</strong></span>
-          </div>
-        )}
-        {mode === "calendar" && (
-          <div className="mt-6 px-6 py-3 rounded-full bg-white/10 backdrop-blur-xl border border-white/15 flex items-center gap-3 text-base">
-            <Calendar className="w-5 h-5 text-indigo-300" />
-            <span>Week {Math.ceil(now.getDate() / 7)} • {now.toLocaleDateString([], { month: "long", year: "numeric" })}</span>
-          </div>
-        )}
-        {mode === "music" && (
-          <div className="mt-6 px-6 py-3 rounded-full bg-white/10 backdrop-blur-xl border border-white/15 flex items-center gap-3 text-base">
-            <Music className="w-5 h-5 text-emerald-300" />
-            <span>Ambient Audio Ready • Spotify / Kodi / YouTube</span>
-          </div>
-        )}
-        {mode === "smarthome" && (
-          <div className="mt-6 px-6 py-3 rounded-full bg-white/10 backdrop-blur-xl border border-white/15 flex items-center gap-3 text-base">
-            <HomeIcon className="w-5 h-5 text-amber-300" />
-            <span>Smart Home Ambient Dashboard</span>
-          </div>
-        )}
-        {mode === "network" && (
-          <div className="mt-6 px-6 py-3 rounded-full bg-white/10 backdrop-blur-xl border border-white/15 flex items-center gap-3 text-base">
-            {isOnline ? <Wifi className="w-5 h-5 text-emerald-400" /> : <WifiOff className="w-5 h-5 text-rose-400" />}
-            <span>{isOnline ? `${wifiSsid || "Connected"} • ${ipAddress || "LAN Online"}` : "Offline"}</span>
-          </div>
-        )}
-      </div>
-
-      <div className={`absolute bottom-7 inset-x-0 z-10 text-center text-xs font-medium tracking-[0.22em] uppercase ${isDark ? "text-white/35" : "text-zinc-600/65"}`}>
-        Press any button to wake
-      </div>
+        <Detail {...props} now={now}/>
+      </div>}
     </div>
-  );
-};
+  </div>;
+}
+
+export const AmbientScreensaver = (props: Props) => props.visible ? <Scene {...props}/> : null;

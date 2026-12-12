@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BACKEND_URL="http://127.0.0.1:8765/api/telemetry"
+BACKEND_URL="http://127.0.0.1:8765/api/health"
+backend_failures=0
 MAX_CHROMIUM_RSS_KB=$((2200 * 1024))
 AUTH_LOG="/var/lib/rltv/auth-diagnostics.log"
 
@@ -10,9 +11,16 @@ log() {
 }
 
 check_backend() {
-    if ! curl -sf --max-time 3 "${BACKEND_URL}" >/dev/null 2>&1; then
-        log "WARN: rltv-backend not responding on ${BACKEND_URL}; requesting systemd restart..."
+    if curl -sf --max-time 3 "${BACKEND_URL}" >/dev/null 2>&1; then
+        backend_failures=0
+        return 0
+    fi
+    backend_failures=$((backend_failures + 1))
+    log "WARN: Backend health check failed (${backend_failures}/3)"
+    if (( backend_failures >= 3 )); then
+        log "Backend still unresponsive, requesting systemd restart"
         systemctl restart rltv-backend.service 2>/dev/null || true
+        backend_failures=0
     fi
 }
 

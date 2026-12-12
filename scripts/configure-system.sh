@@ -63,7 +63,7 @@ ID=rltv
 ID_LIKE=debian
 PRETTY_NAME="RL TV OS ${ISO_VERSION} (Debian 13 Trixie Smart TV)"
 VERSION_ID="${ISO_VERSION}"
-HOME_URL="https://github.com/Rishabhbhasintopic/rltv-os"
+HOME_URL="https://rltv.rishabhslab.in/"
 OSEOF
 
     mkdir -p "${TARGET_ROOT}/etc/systemd/logind.conf.d"
@@ -80,7 +80,7 @@ OSEOF
     # 4. Install systemd service units & autologin
     cp -f "${ROOT_DIR}/system/services/"*.service "${TARGET_ROOT}/etc/systemd/system/"
     cp -f "${ROOT_DIR}/system/configuration/getty-tty1-autologin.conf" \
-          "${TARGET_ROOT}/etc/systemd/system/getty@tty1.service.d/autologin.conf"
+          "${TARGET_ROOT}/etc/systemd/system/getty@tty1.service.d/override.conf"
 
     # 5. Install udev rules
     cp -f "${ROOT_DIR}/system/udev/99-rltv-remotes.rules" \

@@ -237,6 +237,8 @@ export const App: React.FC = () => {
     const n = Number(loadSavedString(BRIGHTNESS_KEY, "100"));
     return Number.isFinite(n) ? Math.max(20, Math.min(100, n)) : 100;
   });
+  const pendingSaves = useRef(0);
+  const saveQueue = useRef(Promise.resolve());
   const [homeConfig, setHomeConfig] = useState<HomeConfig>(DEFAULT_HOME_CONFIG);
   const [weather, setWeather] = useState<WeatherInfo | null>(null);
   const [recentActivity, setRecentActivity] = useState<RecentActivityItem[]>([]);
@@ -485,7 +487,7 @@ export const App: React.FC = () => {
       clearTimeout(idleTimerRef.current);
       idleTimerRef.current = null;
     }
-    if (screensaverTimeoutSeconds <= 0) return;
+    if (screensaverTimeoutSeconds <= 0 || screensaverActiveRef.current) return;
     idleTimerRef.current = setTimeout(() => {
       if (!capturingRemoteKeyRef.current) {
         screensaverActiveRef.current = true;
@@ -544,30 +546,27 @@ export const App: React.FC = () => {
 
   const handleAdjustVolume = useCallback(
     (delta: number) => {
-      setVolume((prev) => {
-        const next = Math.max(0, Math.min(100, prev + delta));
-        showVolumeHud(next, delta > 0 ? false : muted, telemetry.activeAudioSink);
-        systemBridge.setAudioVolume({ volume: next, muted: delta > 0 ? false : muted }).then((res) => {
-          if (res) showVolumeHud(res.volumePercent, res.muted, res.activeAudioSink);
-        });
-        return next;
+      const next = Math.max(0, Math.min(100, volume + delta));
+      const nextMuted = delta > 0 ? false : muted;
+      showVolumeHud(next, nextMuted, telemetry.activeAudioSink);
+      systemBridge.setAudioVolume({ volume: next, muted: nextMuted }).then((res) => {
+        if (res) showVolumeHud(res.volumePercent, res.muted, res.activeAudioSink);
       });
     },
-    [muted, showVolumeHud, telemetry.activeAudioSink]
+    [volume, muted, showVolumeHud, telemetry.activeAudioSink]
   );
 
   const handleToggleMute = useCallback(() => {
-    setMuted((prev) => {
-      const next = !prev;
-      showVolumeHud(volume, next, telemetry.activeAudioSink);
-      systemBridge.setAudioVolume({ muted: next }).then((res) => {
-        if (res) showVolumeHud(res.volumePercent, res.muted, res.activeAudioSink);
-      });
-      return next;
+    showVolumeHud(volume, !muted, telemetry.activeAudioSink);
+    systemBridge.setAudioVolume({ muted: !muted }).then((res) => {
+      if (res) showVolumeHud(res.volumePercent, res.muted, res.activeAudioSink);
     });
-  }, [volume, showVolumeHud, telemetry.activeAudioSink]);
+  }, [muted, volume, showVolumeHud, telemetry.activeAudioSink]);
 
+  const polling = useRef(false);
   const refreshTelemetry = useCallback(() => {
+    if (polling.current) return;
+    polling.current = true;
     systemBridge.fetchTelemetry().then((data) => {
       setTelemetry(data);
       if (typeof data.volumePercent === "number") setVolume(data.volumePercent);
@@ -617,7 +616,7 @@ export const App: React.FC = () => {
         setBrightnessPercent(Math.max(20, Math.min(100, data.brightnessPercent)));
         try { localStorage.setItem(BRIGHTNESS_KEY, String(data.brightnessPercent)); } catch {}
       }
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { polling.current = false; });
   }, []);
 
   useEffect(() => {
@@ -657,7 +656,7 @@ export const App: React.FC = () => {
         setActiveTab("search");
       } else if (msg.type === "UI_START_SCREENSAVER") {
         setScreensaverActive(true);
-      } else if (msg.type === "HOME_CONFIG_CHANGE" && msg.config) {
+      } else if (msg.type === "HOME_CONFIG_CHANGE" && msg.config && !pendingSaves.current) {
         setHomeConfig((prev) => ({ ...prev, ...msg.config }));
       }
     });
@@ -672,8 +671,9 @@ export const App: React.FC = () => {
   }, [refreshTelemetry, showVolumeHud]);
 
   const refreshV11Data = useCallback(() => {
+    const before = saveQueue.current;
     v11Bridge.getHomeConfig().then((res) => {
-      if (res?.config) setHomeConfig((prev) => ({ ...prev, ...res.config }));
+      if (res?.config && before === saveQueue.current && !pendingSaves.current) setHomeConfig((prev) => ({ ...prev, ...res.config }));
     });
     v11Bridge.getWeather().then((w) => {
       if (w) setWeather(w);
@@ -700,17 +700,30 @@ export const App: React.FC = () => {
     return () => { current = false; };
   }, [activeTab, searchQuery]);
 
+  useEffect(() => {
+    if (!screensaverActive || homeConfig.screensaverMode !== "weather") return;
+    let current = true;
+    const refresh = () => v11Bridge.getWeather().then(data => {
+      if (current && data) setWeather(data);
+    });
+    void refresh();
+    const interval = setInterval(refresh, 15 * 60 * 1000);
+    return () => { current = false; clearInterval(interval); };
+  }, [screensaverActive, homeConfig.screensaverMode]);
+
   const handleSaveHomeConfig = useCallback((patch: Partial<HomeConfig>) => {
     setHomeConfig((prev) => ({ ...prev, ...patch }));
-    v11Bridge.saveHomeConfig(patch).then((saved) => {
-      if (saved?.config) setHomeConfig((prev) => ({ ...prev, ...saved.config }));
+    pendingSaves.current += 1;
+    saveQueue.current = saveQueue.current.then(async () => {
+      const saved = await v11Bridge.saveHomeConfig(patch);
+      if (!saved?.ok) showToast("Settings offline · changes apply until restart");
       if (patch.weatherCity) {
         v11Bridge.getWeather().then((w) => {
           if (w) setWeather(w);
         });
       }
-    });
-  }, []);
+    }).catch(() => showToast("Could not save preferences")).finally(() => { pendingSaves.current -= 1; });
+  }, [showToast]);
 
   const openOsk = useCallback(
     (config: {
@@ -1272,6 +1285,7 @@ export const App: React.FC = () => {
         />
       </svg>
 
+      {activeTab === "settings" && <div className="settings-backdrop" aria-hidden="true"/>}
       {activeTab === "home" && (
         <div className="cinema-backdrop" aria-hidden="true">
           <img key={sceneFor(heroApp.id) + activeWallpaper.id}
@@ -1639,6 +1653,8 @@ export const App: React.FC = () => {
               brightnessBackend={brightnessBackend}
               wallpaperLight={wallpaperLight}
               wallpaperDark={wallpaperDark}
+              weather={weather}
+              previewVisible={!screensaverActive && !overlayOpen}
               screensaverTimeoutSeconds={screensaverTimeoutSeconds}
               lastKeyEvent={lastKeyEvent}
               customBindings={customBindings}
@@ -1653,6 +1669,10 @@ export const App: React.FC = () => {
               onChangeWallpaper={handleChangeWallpaper}
               onChangeScreensaverTimeout={handleChangeScreensaverTimeout}
               onPreviewScreensaver={handlePreviewScreensaver}
+              onFocusCategory={(id) => {
+                const target = "settings-cat-" + id;
+                if (navRef.current.setFocus(target)) syncFocus(target);
+              }}
               onChangeVolume={handleSetVolume}
               onToggleMute={handleToggleMute}
               onRefreshTelemetry={refreshTelemetry}
@@ -1714,10 +1734,18 @@ export const App: React.FC = () => {
         onGoHome={() => {
           closeOverlay();
           setActiveTab("home");
+          setTimeout(() => {
+            const id = "home-app-" + heroApp.id;
+            if (navRef.current.setFocus(id)) syncFocus(id);
+          }, 40);
         }}
         onOpenSettings={() => {
           closeOverlay();
           setActiveTab("settings");
+          setTimeout(() => {
+            const id = document.querySelector('[data-focus-group="settings-sidebar"][data-active="true"]')?.getAttribute("data-focus-id");
+            if (id && navRef.current.setFocus(id)) syncFocus(id);
+          }, 40);
         }}
         onAdjustVolume={handleAdjustVolume}
         onToggleMute={handleToggleMute}
@@ -1727,7 +1755,7 @@ export const App: React.FC = () => {
               setVolHudSink(res.activeSink);
               showToast(`Audio: ${res.activeSink}`);
             } else {
-              showToast("Switched audio output");
+              showToast("No other audio output available");
             }
           });
         }}
@@ -1741,7 +1769,7 @@ export const App: React.FC = () => {
         }}
         onCecAction={(act) => {
           systemBridge.updateHardwareCec({ action: act }).then((res) => {
-            showToast(res.command?.message || `HDMI-CEC ${act} sent`);
+            showToast(res.command?.message || (res.ok ? `HDMI-CEC ${act} sent` : "HDMI-CEC unavailable"));
           });
         }}
         onRestart={() => systemBridge.powerAction("reboot")}
@@ -1764,7 +1792,8 @@ export const App: React.FC = () => {
       {/* Living-Room Ambient Dashboard Screensaver (8 Configurable Modes) */}
       <AmbientScreensaver
         visible={screensaverActive}
-        theme={theme}
+        settings={homeConfig.ambient}
+        audioSink={telemetry.activeAudioSink}
         wallpaper={activeWallpaper}
         mode={homeConfig.screensaverMode || "clock_waves"}
         weather={weather}

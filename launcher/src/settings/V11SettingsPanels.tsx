@@ -81,7 +81,7 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
 
   useEffect(() => {
     if (panel === "applications") {
-      v11Bridge.listManagedApps().then((r) => setManagedApps(r.apps));
+      v11Bridge.listManagedApps().then((r) => setManagedApps(Array.isArray(r?.apps) ? r.apps : []));
     } else if (panel === "streaming" || panel === "connectivity") {
       v11Bridge.getStreamingDiagnostics(panel === "connectivity" ? "youtube" : streamSvc).then((d) => {
         setStreamDiag(d);
@@ -212,9 +212,9 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
       <div data-testid="settings-panel-streaming" className="space-y-5 animate-view-fade">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className={`text-2xl font-bold ${titleCls}`}>Streaming Compatibility &amp; Diagnostics</h2>
+            <h2 className={`text-2xl font-bold ${titleCls}`}>Streaming</h2>
             <p className={`text-sm mt-1 ${subCls}`}>
-              Dedicated per-service compatibility profiles, DRM/Widevine, HDCP, hardware video decode, and YouTube Phone Connectivity.
+              Check playback, copy protection and video decoding for each service.
             </p>
           </div>
           <div className="flex gap-2">
@@ -223,6 +223,7 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
                 key={svc}
                 type="button"
                 data-testid={`streaming-tab-${svc}`}
+                aria-pressed={streamSvc === svc}
                 onClick={() => setStreamSvc(svc)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold border capitalize ${
                   streamSvc === svc ? activePill : tileBg
@@ -442,9 +443,9 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
     return (
       <div data-testid="settings-panel-connectivity" className="space-y-5 animate-view-fade">
         <div>
-          <h2 className={`text-2xl font-bold ${titleCls}`}>Device Connectivity &amp; Phone Control</h2>
+          <h2 className={`text-2xl font-bold ${titleCls}`}>Phone control</h2>
           <p className={`text-sm mt-1 ${subCls}`}>
-            Connect your phone on the same Wi-Fi to cast YouTube/web links, type on the TV, or pair with YouTube TV.
+            Use a phone on the same Wi-Fi to type, cast links or control the TV.
           </p>
         </div>
 
@@ -518,9 +519,9 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
     return (
       <div data-testid="settings-panel-smarthome" className="space-y-5 animate-view-fade">
         <div>
-          <h2 className={`text-2xl font-bold ${titleCls}`}>Smart Home (Home Assistant)</h2>
+          <h2 className={`text-2xl font-bold ${titleCls}`}>Smart home</h2>
           <p className={`text-sm mt-1 ${subCls}`}>
-            Access token is stored strictly on the Linux backend (`/etc/rltv/secrets/home_assistant.json`, mode `0600`) — never in browser localStorage.
+            Connect Home Assistant to control devices from your TV.
           </p>
         </div>
 
@@ -617,16 +618,16 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
   }
 
   // ------------------------------------------------------------------
-  // 7. Performance Center
+  // 7. Performance
   // ------------------------------------------------------------------
   if (panel === "performance") {
     return (
       <div data-testid="settings-panel-performance" className="space-y-5 animate-view-fade">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className={`text-2xl font-bold ${titleCls}`}>Performance Center</h2>
+            <h2 className={`text-2xl font-bold ${titleCls}`}>Performance</h2>
             <p className={`text-sm mt-1 ${subCls}`}>
-              Live CPU, thermal, RAM/Swap, GPU/VA-API, Chromium process memory, storage, and service health.
+              Check memory, processor, graphics, storage and running services.
             </p>
           </div>
           <div className="flex gap-2">
@@ -694,9 +695,9 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
     <div data-testid="settings-panel-diagnostics" className="space-y-5 animate-view-fade">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className={`text-2xl font-bold ${titleCls}`}>System &amp; A/V Diagnostics</h2>
+          <h2 className={`text-2xl font-bold ${titleCls}`}>Diagnostics</h2>
           <p className={`text-sm mt-1 ${subCls}`}>
-            Audio/Video capability checks, Network troubleshooting, and SQLite database backup.
+            Test audio, video and networking or back up the TV database.
           </p>
         </div>
         <button

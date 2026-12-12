@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import time
+import threading
 from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger("rltv-hardware")
@@ -146,6 +147,10 @@ class TVHardwareController:
     """Controls HDMI-CEC (wake, active source, standby, TV volume) and HDMI DDC/CI brightness."""
 
     def __init__(self) -> None:
+        # Status reads and commands can now run on different workers. Do not
+        # expose the previous adapter list while a fresh scan is in flight.
+        self._ddc_lock = threading.Lock()
+        self._cec_lock = threading.Lock()
         self._ddc_probe_ts: float = 0.0
         self._ddc_supported: bool = False
         self._ddc_displays: List[str] = []
@@ -168,6 +173,10 @@ class TVHardwareController:
         return shutil.which("cec-ctl")
 
     def detect_cec_adapters(self, force: bool = False) -> List[str]:
+        with self._cec_lock:
+            return self._detect_cec_adapters(force)
+
+    def _detect_cec_adapters(self, force: bool = False) -> List[str]:
         now = time.monotonic()
         if not force and (now - self._cec_probe_ts) < 15.0:
             return list(self._cec_adapters)
@@ -326,6 +335,10 @@ class TVHardwareController:
         return shutil.which("ddcutil")
 
     def detect_ddc_displays(self, force: bool = False) -> Tuple[bool, List[str]]:
+        with self._ddc_lock:
+            return self._detect_ddc_displays(force)
+
+    def _detect_ddc_displays(self, force: bool = False) -> Tuple[bool, List[str]]:
         now = time.monotonic()
         if not force and (now - self._ddc_probe_ts) < 30.0:
             return (self._ddc_supported, list(self._ddc_displays))

@@ -1,7 +1,7 @@
 {
   "name": "rltv-launcher",
   "private": true,
-  "version": "1.5.0-beta.2",
+  "version": "1.5.0",
   "description": "RL TV OS (Rishabh's Lab Television OS) — Remote-First 10-Foot Smart TV Launcher & System OSK",
   "type": "module",
   "scripts": {

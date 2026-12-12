@@ -27,6 +27,7 @@ def inventory(root):
 
 def run(base: Path, previous: str, tmp: Path):
     version = (ROOT / "system/configuration/version").read_text().strip()
+    channel = "beta" if "-beta." in version else "stable"
     package = ROOT / f"dist/{version}/rltv-os-{version}-amd64.tar.gz"
     data, tv = tmp / "server", tmp / "tv"
     state = tv / "var/lib/rltv/ota"
@@ -56,9 +57,9 @@ def run(base: Path, previous: str, tmp: Path):
     cli = [sys.executable, str(ROOT / "ota-server/cli/rltv_ota_cli.py"),
            "--private-key", str(tmp / "test.key"), "--public-key", str(public)]
     subprocess.run(cli + ["keygen"], check=True, env=env, stdout=subprocess.DEVNULL)
-    subprocess.run(cli + ["publish", str(package), "--version", version, "--channel", "beta",
+    subprocess.run(cli + ["publish", str(package), "--version", version, "--channel", channel,
                           "--min-version", "1.1.2"], check=True, env=env, stdout=subprocess.DEVNULL)
-    manifest = data / f"releases/beta/{version}/manifest.json"
+    manifest = data / f"releases/{channel}/{version}/manifest.json"
     common = ["--target-root", str(tv), "--version-file", str(version_file),
               "--rollback-dir", str(state / "rollback")]
     apply = [sys.executable, str(helper), *common, "--manifest", str(manifest), "--pubkey", str(public)]
