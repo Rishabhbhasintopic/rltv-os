@@ -26,7 +26,6 @@ SUPPORTED_AUTH_APPS: List[Dict[str, str]] = [
     {"appId": "sonyliv", "slug": "sonyliv", "name": "SonyLIV"},
     {"appId": "spotify", "slug": "spotify", "name": "Spotify"},
     {"appId": "plex", "slug": "plex", "name": "Plex"},
-    {"appId": "jellyfin", "slug": "jellyfin", "name": "Jellyfin"},
     {"appId": "browser", "slug": "browser", "name": "Browser"},
 ]
 

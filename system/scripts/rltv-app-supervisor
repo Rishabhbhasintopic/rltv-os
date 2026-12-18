@@ -33,7 +33,7 @@ log_sup() {
 normalize_slug() {
     case "$1" in
         primevideo|prime-video) echo "prime-video" ;;
-        youtube|netflix|jiohotstar|sonyliv|spotify|plex|jellyfin|browser|launcher) echo "$1" ;;
+        youtube|netflix|jiohotstar|sonyliv|spotify|plex|jellyfin|mirror|browser|launcher) echo "$1" ;;
         web:*) echo "$1" ;;
         native:*) echo "$1" ;;
         kodi) echo "kodi" ;;
@@ -62,14 +62,14 @@ stop_current_child() {
 
     if [ -n "${CHILD_PID}" ] && kill -0 "${CHILD_PID}" 2>/dev/null; then
         log_sup "ACTIVE_SERVICE_IDENTIFIED service=${slug} pid=${pid_snapshot} profile=${pdir} reason=${reason}"
-        if [ -x /usr/local/sbin/rltv-graceful-browser-stop ] && [ "${slug}" != "kodi" ] && [[ "${slug}" != native:* ]]; then
+        if [ -x /usr/local/sbin/rltv-graceful-browser-stop ] && [ "${slug}" != "kodi" ] && [ "${slug}" != "jellyfin" ] && [ "${slug}" != "mirror" ] && [[ "${slug}" != native:* ]]; then
             # Delegate Chromium graceful shutdown EXCLUSIVELY to rltv-graceful-browser-stop
             # (signals ONLY the root browser process so NetworkService/StorageService commit Cookies & IndexedDB!)
             sudo -n /usr/local/sbin/rltv-graceful-browser-stop "${slug}" "${reason}" 2>/dev/null || \
                 /usr/local/sbin/rltv-graceful-browser-stop "${slug}" "${reason}" 2>/dev/null || true
         else
             log_sup "CHROMIUM_STOP_REQUESTED service=${slug} pid=${pid_snapshot} profile=${pdir} reason=${reason}"
-            if [ "${slug}" = "kodi" ] || [[ "${slug}" == native:* ]]; then
+            if [ "${slug}" = "kodi" ] || [ "${slug}" = "jellyfin" ] || [ "${slug}" = "mirror" ] || [[ "${slug}" == native:* ]]; then
                 kill -TERM "${CHILD_PID}" 2>/dev/null || true
             else
                 kill -INT "${CHILD_PID}" 2>/dev/null || true

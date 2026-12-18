@@ -1,10 +1,40 @@
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "system" / "input-manager"))
 
-from rltv_input_daemon import RemoteControlManager
+from rltv_input_daemon import RemoteControlManager, system_keycodes
+from rltv_cec_daemon import CECKeyMapper
+
+
+def test_usb_mute_alias_is_processed_once_per_press():
+    codes = SimpleNamespace(
+        KEY={113: ("KEY_MIN_INTERESTING", "KEY_MUTE")},
+        KEY_MIN_INTERESTING=113, KEY_MUTE=113, KEY_VOLUMEDOWN=114, KEY_VOLUMEUP=115,
+        KEY_MICMUTE=248, KEY_ENTER=28, KEY_F10=68, KEY_HOME=102, KEY_POWER=116,
+    )
+    keys = system_keycodes(codes)
+    assert keys == {113: "KEY_MUTE", 114: "KEY_VOLUMEDOWN", 115: "KEY_VOLUMEUP",
+                    102: "KEY_HOME", 116: "KEY_POWER"}
+    manager = RemoteControlManager()
+    events = [manager.process_key_event(keys[113], value, numeric_code=113)
+              for value in (1, 2, 2, 0, 1, 0)]
+    assert [event and event["action"] for event in events] == ["MUTE", None, None, None, "MUTE", None]
+    assert events[0]["rawCode"] == "KEY_MUTE" and events[0]["keyCode"] == 113
+
+
+def test_cec_and_usb_media_buttons_agree():
+    cec = CECKeyMapper()
+    usb = RemoteControlManager()
+    for name, raw, action in [
+        ("previous", "KEY_PREVIOUSSONG", "PREV_TRACK"),
+        ("next", "KEY_NEXTSONG", "NEXT_TRACK"),
+        ("play", "KEY_PLAYPAUSE", "PLAY_PAUSE"),
+    ]:
+        event = cec.parse_line(f"key pressed: {name} (0)")
+        assert event["action"] == usb.normalize_keycode(raw) == action
 
 def test_directional_and_media_key_normalization():
     mgr = RemoteControlManager()

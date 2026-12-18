@@ -1,0 +1,63 @@
+/* Shared high-contrast remote ring. No scaling or layout shifts. */
+html.rltv-remote, html.rltv-remote * { cursor: none !important; }
+html.rltv-remote body .rltv-spatial-focus {
+  outline: max(3px, .27vw) solid #ffb06d !important;
+  outline-offset: -3px !important;
+  box-shadow: inset 0 0 0 5px #131920a8, 0 0 0 2px #13192096 !important;
+  scroll-margin: 5vh 1.4vw !important;
+}
+/* Netflix paints the field separately and filters the unfocused input to
+   transparent. Outline its visible frame without changing the input. */
+html.rltv-remote body div:has(> input:is([name=userLoginId],[name=password]).rltv-spatial-focus) {
+  outline: max(3px, .27vw) solid #ffb06d !important;
+  outline-offset: 1px !important;
+  border-radius: 5px !important;
+}
+/* Clear the pinned browse bar when scrolling to a previous row. */
+html.rltv-remote body :is(.slider-refocus,.profile-link,.title-card-container,.lolomoRow *).rltv-spatial-focus {
+  scroll-margin-block-start: max(12vh, 78px) !important;
+  border-radius: 6px !important;
+}
+/* The remote advances a single title. A native page-sized snap would
+   undo its scroll position as artwork finishes loading. */
+html.rltv-remote [data-testid=card-container-list] {
+  scroll-snap-type: none !important;
+  scroll-behavior: auto !important;
+  overflow-anchor: none !important;
+}
+/* Catalog artwork is often painted over the link. Draw a second, inset
+   ring above the image, without growing a card or clipping its neighbours. */
+:where(html.rltv-remote :is(.slick-slide,[data-testid=card-container-list]) a.rltv-spatial-focus) {
+  position: relative;
+}
+html.rltv-remote body :is(.slick-slide,[data-testid=card-container-list]) a.rltv-spatial-focus {
+  isolation: isolate;
+  border-radius: 8px !important;
+}
+html.rltv-remote body :is(.slick-slide,[data-testid=card-container-list]) a.rltv-spatial-focus::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 max(3px,.27vw) #ffb06d, inset 0 0 0 max(5px,.41vw) #161616cb;
+}
+[data-testid="tracklist-row"].rltv-spatial-focus,
+[data-testid="tracklist-row"]:has(.rltv-spatial-focus) {
+  background-color: #263831 !important;
+  border-radius: 6px !important;
+}
+[data-testid="tracklist-row"]:is(.rltv-spatial-focus,:has(.rltv-spatial-focus)) button {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+/* The ordinal and Play share a slot. Replace the number while focused. */
+[data-testid="tracklist-row"]:is(.rltv-spatial-focus,:has(.rltv-spatial-focus))
+  [role="gridcell"]:first-child span:has(~ button) {
+  visibility: hidden !important;
+}
+[data-testid="tracklist-row"] .rltv-spatial-focus {
+  scroll-margin-block: 6vh !important;
+  border-radius: 5px !important;
+}

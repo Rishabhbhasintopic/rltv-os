@@ -13,6 +13,7 @@ import glob
 import json
 import logging
 import os
+import re
 import urllib.parse
 from pathlib import Path
 from typing import Any, Dict, List
@@ -31,6 +32,7 @@ from rltv_voice_engine import VoiceAssistantEngine
 logger = logging.getLogger("rltv-v11")
 
 DEFAULT_HOME_CONFIG: Dict[str, Any] = {
+    "appOrder": [],
     "sectionOrder": ["hero", "pinned", "recent", "continue_watching", "websites", "quick_bar"],
     "hiddenSections": [],
     "defaultStartupApp": "launcher",
@@ -161,7 +163,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
             msg = f"Searching YouTube for '{q}'"
         elif kind == "search_web":
             q = str(p["query"])
-            url = f"https://duckduckgo.com/?q={urllib.parse.quote_plus(q)}"
+            url = f"https://www.google.com/search?q={urllib.parse.quote_plus(q)}"
             manager.request_supervisor_switch("browser", query=url, reason="VOICE_SEARCH")
             msg = f"Searching web for '{q}'"
         elif kind == "universal_search":
@@ -265,6 +267,15 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
 
     async def handle_home_config_post(request: web.Request) -> web.Response:
         body = await request.json()
+        if not isinstance(body, dict):
+            return web.json_response({"ok": False, "error": "Expected a settings object"}, status=400)
+        if "appOrder" in body:
+            order = body["appOrder"]
+            if (not isinstance(order, list) or len(order) > 128
+                    or not all(isinstance(item, str) and re.fullmatch(r"[a-zA-Z0-9._-]{1,64}", item)
+                               for item in order)
+                    or len(set(order)) != len(order)):
+                return web.json_response({"ok": False, "error": "Invalid app order"}, status=400)
         for k in DEFAULT_HOME_CONFIG:
             if k in body:
                 db.set_kv("home", k, body[k])

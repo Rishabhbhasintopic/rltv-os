@@ -42,7 +42,8 @@ def create_ota_daemon_app(engine: RLTVOTAEngine) -> web.Application:
 
     async def handle_config(request: web.Request) -> web.Response:
         body = await request.json()
-        res = engine.set_config(
+        res = await asyncio.to_thread(
+            engine.set_config,
             channel=body.get("channel"),
             auto_check=body.get("autoCheck") if "autoCheck" in body else None,
         )
@@ -63,7 +64,8 @@ def create_ota_daemon_app(engine: RLTVOTAEngine) -> web.Application:
         interval = max(300, int(engine.cfg.get("OTA_CHECK_INTERVAL_SECONDS", "21600")))
         while True:
             try:
-                if engine.state.get("autoCheck") and not engine.is_playback_active():
+                if (engine.state.get("autoCheck") and not engine.state.get("pendingRebootVersion")
+                        and not engine.is_playback_active()):
                     loop = asyncio.get_event_loop()
                     await loop.run_in_executor(None, engine.check_for_updates)
             except Exception as exc:

@@ -13,7 +13,15 @@ WEB_CUSTOM_UA=""
 WEB_ZOOM_FACTOR=""
 case "${APP_ID}" in
     primevideo|prime-video) PROFILE_SLUG="prime-video" ;;
-    youtube|netflix|jiohotstar|sonyliv|spotify|plex|jellyfin|browser|launcher) PROFILE_SLUG="${APP_ID}" ;;
+    youtube|netflix|jiohotstar|sonyliv|spotify|plex|browser|launcher) PROFILE_SLUG="${APP_ID}" ;;
+    mirror)
+        MIRROR="${RLTV_ROOT}/system/mirror"
+        export LD_LIBRARY_PATH="${MIRROR}/runtime/lib"
+        export GI_TYPELIB_PATH="${MIRROR}/runtime/types"
+        export GDK_BACKEND=wayland
+        exec /usr/bin/python3 -IB "${MIRROR}/receiver.py"
+        ;;
+    jellyfin) exec python3 "${RLTV_ROOT}/system/jellyfin/boot.py" ;;
     kodi|native:kodi) exec /usr/bin/kodi --standalone ;;
     web:*)
         WEB_ID="${APP_ID#web:}"
@@ -144,8 +152,6 @@ DESKTOP_LINUX_UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, lik
 
 COMMON_CHROMIUM_FLAGS=(
     "--ozone-platform=wayland"
-    "--kiosk"
-    "--start-fullscreen"
     "--disable-dev-shm-usage"
     "--no-first-run"
     "--no-default-browser-check"
@@ -154,11 +160,18 @@ COMMON_CHROMIUM_FLAGS=(
     "--password-store=basic"
     "--autoplay-policy=no-user-gesture-required"
     "--enable-features=EncryptedMediaHdcpPolicyCheck"
-    "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessRespectPreflightResults,BlockInsecurePrivateNetworkRequests"
     "--user-data-dir=${USER_DATA_DIR}"
     "--profile-directory=Default"
     "--load-extension=${EXTENSIONS}"
 )
+
+if [ "${PROFILE_SLUG}" = browser ]; then
+    # Keep the native address bar, tabs and site permissions for general browsing.
+    COMMON_CHROMIUM_FLAGS+=("--start-maximized" "--homepage=https://www.google.com/")
+else
+    COMMON_CHROMIUM_FLAGS+=("--kiosk" "--start-fullscreen"
+        "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessRespectPreflightResults,BlockInsecurePrivateNetworkRequests")
+fi
 
 if [ "$(id -u)" -eq 0 ]; then
     COMMON_CHROMIUM_FLAGS+=("--no-sandbox")
@@ -192,7 +205,7 @@ case "${PROFILE_SLUG}" in
         exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${YT_UA}" "${YT_URL}"
         ;;
     web-*)
-        TARGET_URL="${WEB_CUSTOM_URL:-https://www.wikipedia.org}"
+        TARGET_URL="${WEB_CUSTOM_URL:-https://www.google.com/}"
         if [ -n "${EXTRA_QUERY}" ] && [[ "${EXTRA_QUERY}" == http* ]]; then
             TARGET_URL="${EXTRA_QUERY}"
         fi
@@ -225,20 +238,20 @@ case "${PROFILE_SLUG}" in
         exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${DESKTOP_LINUX_UA}" "https://www.sonyliv.com/"
         ;;
     spotify)
-        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${DESKTOP_LINUX_UA}" "https://open.spotify.com"
+        TARGET_URL="https://open.spotify.com"
+        if [[ "${EXTRA_QUERY}" == "https://open.spotify.com/search/"* ]]; then TARGET_URL="${EXTRA_QUERY}"; fi
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${DESKTOP_LINUX_UA}" "${TARGET_URL}"
         ;;
     plex)
         exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${DESKTOP_LINUX_UA}" "https://app.plex.tv/desktop"
         ;;
-    jellyfin)
-        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" "http://127.0.0.1:8096"
-        ;;
     browser)
-        BR_URL="https://www.wikipedia.org"
-        if [ -n "${EXTRA_QUERY}" ] && [[ "${EXTRA_QUERY}" == http* ]]; then
-            BR_URL="${EXTRA_QUERY}"
-        fi
-        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" --user-agent="${DESKTOP_LINUX_UA}" "${BR_URL}"
+        BR_URL="https://www.google.com/"
+        case "${EXTRA_QUERY}" in
+            http://*|https://*) BR_URL="${EXTRA_QUERY}" ;;
+            ?*) BR_URL="https://www.google.com/search?q=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote_plus(sys.argv[1]))' "${EXTRA_QUERY}")" ;;
+        esac
+        exec_chromium_sigdfl "${COMMON_CHROMIUM_FLAGS[@]}" "${BR_URL}"
         ;;
     launcher|*)
         OS_VER=$(cat /etc/rltv/version 2>/dev/null | tr -d '[:space:]' || echo "1.0.0")

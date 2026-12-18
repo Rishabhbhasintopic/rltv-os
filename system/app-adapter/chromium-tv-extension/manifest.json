@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "RL TV OS Universal Remote & System Companion",
-  "version": "2.7.0",
-  "description": "Enables YouTube Leanback TV mode, dedicated Netflix & SonyLIV 10-foot TV & Remote Engines, system-wide Volume HUD, custom remote button bindings, and Shift/Symbol On-Screen Keyboard.",
+  "version": "2.10.0",
+  "description": "One D-pad controller for TV apps, playback controls, volume, remote bindings and an on-screen keyboard.",
   "permissions": [
     "activeTab",
     "tabs",
@@ -41,36 +41,14 @@
         "<all_urls>"
       ],
       "js": [
+        "navigation.js",
         "content_script.js"
       ],
-      "run_at": "document_idle",
-      "all_frames": false
-    },
-    {
-      "matches": [
-        "*://*.netflix.com/*"
-      ],
+      "run_at": "document_end",
+      "all_frames": false,
       "css": [
-        "netflix_tv.css"
-      ],
-      "js": [
-        "netflix_tv.js"
-      ],
-      "run_at": "document_idle",
-      "all_frames": false
-    },
-    {
-      "matches": [
-        "*://*.sonyliv.com/*"
-      ],
-      "css": [
-        "sonyliv_tv.css"
-      ],
-      "js": [
-        "sonyliv_tv.js"
-      ],
-      "run_at": "document_idle",
-      "all_frames": false
+        "navigation.css"
+      ]
     }
   ]
 }

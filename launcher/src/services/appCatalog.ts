@@ -125,26 +125,37 @@ export const INITIAL_APPS: UniversalAppManifest[] = [
     id: "jellyfin",
     name: "Jellyfin",
     categoryKicker: "MEDIA CENTRE",
-    typeLabel: "TV web app",
-    description: "Watch movies and shows from your Jellyfin server.",
+    typeLabel: "Native app",
+    description: "Browse your server and play movies with Jellyfin Media Player.",
     icon: "/icons-jellyfin.svg",
     ambientFrom: "rgba(168, 85, 247, 0.16)",
     ambientTo: "rgba(233, 213, 255, 0.28)",
-    url: "http://127.0.0.1:8096",
     launchCommand: "/usr/local/bin/rltv-launch-app jellyfin",
-    integrationMode: "MODE_2_TV_WEB"
+    integrationMode: "MODE_1_NATIVE"
   },
   {
     id: "browser",
     name: "Browser",
     categoryKicker: "WEB",
     typeLabel: "Web app",
-    description: "Browse the web, search and type using your remote.",
+    description: "Search Google, open tabs and browse the web with your remote.",
     icon: "/icons-browser.svg",
     ambientFrom: "rgba(59, 130, 246, 0.15)",
     ambientTo: "rgba(219, 234, 254, 0.28)",
-    url: "https://www.wikipedia.org",
+    url: "https://www.google.com/",
     launchCommand: "/usr/local/bin/rltv-launch-app browser",
     integrationMode: "MODE_3_COMPATIBILITY"
+  },
+  {
+    id: "mirror",
+    name: "Screen Mirroring",
+    categoryKicker: "AIRPLAY",
+    typeLabel: "Native app",
+    description: "Share your Mac, iPhone or iPad screen and audio on this TV. Choose Screen Mirroring in Control Center.",
+    icon: "/icons-mirror.svg",
+    ambientFrom: "rgba(54, 154, 223, 0.18)",
+    ambientTo: "rgba(184, 222, 250, 0.32)",
+    launchCommand: "/usr/local/bin/rltv-launch-app mirror",
+    integrationMode: "MODE_1_NATIVE"
   }
 ];

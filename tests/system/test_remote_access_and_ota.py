@@ -468,3 +468,23 @@ def test_ota_failed_installation_auto_rolls_back_and_blocks_protected_paths(live
     res_evil = eng_dev.install_update(target_root=tv_root2)
     assert res_evil["ok"] is False
     assert "protected" in res_evil["message"].lower()
+
+
+def test_progress_read_is_independent_of_transfer_and_switch_clears_release(tmp_path):
+    engine = RLTVOTAEngine(work_dir=tmp_path)
+    engine.state.update(status="downloading", downloadProgress=37, downloadedBytes=3700,
+                        totalBytes=10000, releaseName="Stable build", releaseNotes="Old notes",
+                        releaseDate="2026-12-18", latestVersion="2.0.0", updateAvailable=True,
+                        lastCheckedAt="2026-12-18T08:00:00Z")
+    result = []
+    with engine._lock:
+        engine._save_state()
+        reader = threading.Thread(target=lambda: result.append(engine.get_status()))
+        reader.start()
+        reader.join(timeout=1)
+        assert result and result[0]["downloadProgress"] == 37
+    engine.state.update(status="failed")
+    selected = engine.set_config(channel="beta")["ota"]
+    assert selected["channel"] == "beta" and selected["status"] == "idle"
+    assert not any(selected[k] for k in ("releaseName", "releaseNotes", "releaseDate",
+                                       "latestVersion", "downloadedBytes", "totalBytes", "lastCheckedAt"))

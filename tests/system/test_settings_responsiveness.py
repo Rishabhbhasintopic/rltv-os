@@ -69,6 +69,37 @@ def test_watchdog_restarts_only_after_consecutive_misses():
 
 
 
+def test_home_app_order_survives_restart_and_can_be_reset(tmp_path, monkeypatch):
+    import rltv_v11_routes as routes
+    from rltv_database import RLTVDatabase
+
+    monkeypatch.setattr(routes, "RLTVDatabase", lambda: RLTVDatabase(db_path=tmp_path / "tv.db"))
+    monkeypatch.setattr(backend.UniversalAppAdapterManager, "_resolve_state_path", lambda _: tmp_path / "state.json")
+
+    async def scenario():
+        path = "/api/home/config"
+        order = ["jellyfin", "spotify", "youtube", "netflix"]
+        async with TestClient(TestServer(backend.create_app())) as client:
+            assert (await (await client.get(path)).json())["config"]["appOrder"] == []
+            result = await client.post(path, json={"appOrder": order, "hiddenSections": ["hero"]})
+            assert (await result.json())["config"]["appOrder"] == order
+            for bad in ("spotify", ["kodi", "kodi"], [None], [{}], ["../"], list(map(str, range(129)))):
+                result = await client.post(path, json={"appOrder": bad, "hiddenSections": []})
+                assert result.status == 400
+            await client.post(path, json={"screensaverMode": "calendar"})
+        async with TestClient(TestServer(backend.create_app())) as client:
+            config = (await (await client.get(path)).json())["config"]
+            assert config["appOrder"] == order and config["hiddenSections"] == ["hero"]
+            assert config["screensaverMode"] == "calendar"
+            result = await client.post(path, json={"appOrder": []})
+            assert (await result.json())["ok"]
+        async with TestClient(TestServer(backend.create_app())) as client:
+            config = (await (await client.get(path)).json())["config"]
+            assert config["appOrder"] == [] and config["hiddenSections"] == ["hero"]
+
+    asyncio.run(scenario())
+
+
 def test_ambient_preferences_survive_backend_restart(tmp_path, monkeypatch):
     import rltv_v11_routes as routes
     from rltv_database import RLTVDatabase

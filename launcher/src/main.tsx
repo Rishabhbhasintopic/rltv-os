@@ -11,3 +11,4 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 import "./cinema.css";
 
 import "./studio.css";
+import "./settings/updates.css";

@@ -1,11 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
-
-const NETFLIX_JS_PATH = path.resolve(
-  __dirname,
-  "../../system/app-adapter/chromium-tv-extension/netflix_tv.js"
-);
+import { loadNavigation } from "./testNavigation";
 
 function setRect(el: Element, rect: Partial<DOMRect>) {
   const full = {
@@ -29,33 +23,14 @@ function pressKey(key: string) {
   window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 }
 
-function loadNetflixEngine(url: string) {
-  document.body.innerHTML = "";
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: 1920 });
-  Object.defineProperty(window, "innerHeight", { configurable: true, value: 1080 });
-  Object.defineProperty(window, "location", {
-    configurable: true,
-    value: new URL(url)
-  });
-  Element.prototype.scrollIntoView = vi.fn();
-  window.scrollTo = vi.fn();
-  window.scrollBy = vi.fn();
-
-  if (!(window as any).__RLTV_NETFLIX_TV_ACTIVE__) {
-    const src = fs.readFileSync(NETFLIX_JS_PATH, "utf-8");
-    // eslint-disable-next-line no-new-func
-    new Function(src)();
-  } else {
-  }
-}
-
-describe("RLTV OS — Dedicated Netflix 10-Foot TV & Remote Engine", () => {
+describe("Shared TV navigation on Netflix", () => {
   beforeEach(() => {
+    document.body.innerHTML = "";
     vi.restoreAllMocks();
   });
 
   it("navigates Profile Picker (Left/Right/Down/OK)", () => {
-    loadNetflixEngine("https://www.netflix.com/browse");
+    loadNavigation("https://www.netflix.com/browse");
     document.body.innerHTML = `
       <div class="list-profiles">
         <div class="profile"><a id="p1" class="profile-link" href="#"><span class="profile-name">Rishabh</span></a></div>
@@ -74,20 +49,20 @@ describe("RLTV OS — Dedicated Netflix 10-Foot TV & Remote Engine", () => {
     p2.addEventListener("click", p2Click);
 
     pressKey("ArrowRight"); // focuses p1
-    expect((window as any).__RLTV_NETFLIX_TV__.getFocusedElement()).toBe(p1);
+    expect(document.querySelector(".rltv-spatial-focus")).toBe(p1);
     pressKey("ArrowRight"); // moves to p2
-    expect((window as any).__RLTV_NETFLIX_TV__.getFocusedElement()).toBe(p2);
+    expect(document.querySelector(".rltv-spatial-focus")).toBe(p2);
     pressKey("ArrowDown"); // jumps to Manage Profiles
-    expect((window as any).__RLTV_NETFLIX_TV__.getFocusedElement()).toBe(manage);
+    expect(document.querySelector(".rltv-spatial-focus")).toBe(manage);
     pressKey("ArrowUp"); // returns to p1
-    expect((window as any).__RLTV_NETFLIX_TV__.getFocusedElement()).toBe(p1);
+    expect(document.querySelector(".rltv-spatial-focus")).toBe(p1);
     pressKey("ArrowRight");
     pressKey("Enter");
     expect(p2Click).toHaveBeenCalled();
   });
 
   it("navigates Browse rows, paginates carousel via .handleNext, and traps modal focus with Back restore", () => {
-    loadNetflixEngine("https://www.netflix.com/browse");
+    loadNavigation("https://www.netflix.com/browse");
     document.body.innerHTML = `
       <div class="billboard-row">
         <div class="billboard-links">
@@ -120,15 +95,15 @@ describe("RLTV OS — Dedicated Netflix 10-Foot TV & Remote Engine", () => {
     document.getElementById("r1-next")!.addEventListener("click", nextClick);
 
     pressKey("ArrowDown"); // focuses bb-play first
-    expect((window as any).__RLTV_NETFLIX_TV__.getFocusedElement()).toBe(document.getElementById("bb-play"));
+    expect(document.querySelector(".rltv-spatial-focus")).toBe(document.getElementById("bb-play"));
     pressKey("ArrowDown"); // moves into Row 1 Card 1
-    expect((window as any).__RLTV_NETFLIX_TV__.getFocusedElement()).toBe(document.getElementById("r1c1"));
+    expect(document.querySelector(".rltv-spatial-focus")).toBe(document.getElementById("r1c1"));
     pressKey("ArrowRight"); // moves to Row 1 Card 2
-    expect((window as any).__RLTV_NETFLIX_TV__.getFocusedElement()).toBe(document.getElementById("r1c2"));
+    expect(document.querySelector(".rltv-spatial-focus")).toBe(document.getElementById("r1c2"));
     pressKey("ArrowRight"); // at end of row -> auto-paginates via .handleNext!
     expect(nextClick).toHaveBeenCalledTimes(1);
     pressKey("ArrowDown"); // moves cleanly into Row 2 Card 1
-    expect((window as any).__RLTV_NETFLIX_TV__.getFocusedElement()).toBe(document.getElementById("r2c1"));
+    expect(document.querySelector(".rltv-spatial-focus")).toBe(document.getElementById("r2c1"));
 
     // Open a Netflix detail modal & verify focus trap + Back close
     const modal = document.createElement("div");
@@ -149,7 +124,7 @@ describe("RLTV OS — Dedicated Netflix 10-Foot TV & Remote Engine", () => {
   });
 
   it("leaves Video Player (/watch/*) 100% native with ZERO key interception and ZERO overlays (prevents M7375)", () => {
-    loadNetflixEngine("https://www.netflix.com/watch/81234567");
+    loadNavigation("https://www.netflix.com/watch/81234567");
     document.body.innerHTML = `<div class="watch-video"><video></video></div>`;
 
     for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", " ", "Escape"]) {

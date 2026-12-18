@@ -40,6 +40,12 @@ main() {
     tar -C "${ROOT_DIR}/system" --exclude=__pycache__ --exclude='*.pyc' \
         --exclude='provision-apks' --exclude='*.apk' --exclude='*.apks' --exclude='*.xapk' \
         --exclude='*waydroid*' --exclude='*android*' -cf - . | tar -C "${TARGET_ROOT}/opt/rltv/system" -xf -
+    if [ ! -x "${ROOT_DIR}/dist/jellyfin-player/bin/jellyfinmediaplayer" ]; then
+        echo "Run python3 scripts/prepare-jellyfin.py before configuring the image." >&2
+        exit 1
+    fi
+    mkdir -p "${TARGET_ROOT}/opt/rltv/system/jellyfin/player"
+    cp -a "${ROOT_DIR}/dist/jellyfin-player/." "${TARGET_ROOT}/opt/rltv/system/jellyfin/player/"
     cp -rf "${ROOT_DIR}/assets" "${TARGET_ROOT}/opt/rltv/"
 
     # 2. Install keymap & OS metadata

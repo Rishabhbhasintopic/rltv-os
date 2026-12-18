@@ -1,8 +1,9 @@
 import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { App } from "./App";
 import { SpatialNavigationEngine } from "./navigation/NavigationEngine";
+import { systemBridge } from "./services/systemBridge";
 
 function pressRemoteKey(code: string, key?: string) {
   act(() => {
@@ -26,6 +27,31 @@ describe("RL TV OS — Minimal UI, Dark Mode, System Volume HUD (0-100%), Audio 
     expect(engine.normalizeKey("F1")).toBe("HOME");
     expect(engine.normalizeKey("F2")).toBe("MENU");
     expect(engine.normalizeKey("AudioVolumeUp")).toBe("VOL_UP");
+    expect(engine.normalizeKey("F10")).toBe("MUTE");
+    expect(engine.normalizeKey("F11")).toBe("VOL_DOWN");
+    expect(engine.normalizeKey("F12")).toBe("VOL_UP");
+  });
+
+  it("leaves physical Mute to evdev and ignores held F10 repeats on Home and Quick controls", async () => {
+    const volume = vi.spyOn(systemBridge, "setAudioVolume").mockResolvedValue(null);
+    try {
+      render(<App />);
+      await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+      for (const panel of [false, true]) {
+        if (panel) pressRemoteKey("F2");
+        expect(Boolean(document.querySelector(".controls-shade"))).toBe(panel);
+        volume.mockClear();
+        pressRemoteKey("AudioVolumeMute");
+        pressRemoteKey("AudioVolumeMute", "VolumeMute");
+        expect(volume).not.toHaveBeenCalled();
+        fireEvent.keyDown(window, { code: "F10", key: "F10" });
+        fireEvent.keyDown(window, { code: "F10", key: "F10", repeat: true });
+        fireEvent.keyUp(window, { code: "F10", key: "F10" });
+        expect(volume).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      volume.mockRestore();
+    }
   });
 
   it("2. Renders minimal Home screen with zero dummy data and updates Hero Spotlight on D-pad movement", async () => {
@@ -257,7 +283,7 @@ describe("RL TV OS — Minimal UI, Dark Mode, System Volume HUD (0-100%), Audio 
     expect(screen.getByTestId("ssh-command-text").textContent).toContain("ssh rltv@");
   });
 
-  it("9. Opens Settings -> System -> Software Updates via D-pad and exposes all OTA controls", async () => {
+  it("9. Opens Settings -> System -> Software Updates via D-pad and exposes the next OTA action and notes", async () => {
     render(<App />);
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60));
@@ -294,15 +320,15 @@ describe("RL TV OS — Minimal UI, Dark Mode, System Volume HUD (0-100%), Audio 
 
     expect(screen.getByTestId("settings-panel-ota")).toBeInTheDocument();
     expect(screen.getByTestId("ota-btn-check")).toBeInTheDocument();
-    expect(screen.getByTestId("ota-btn-download")).toBeInTheDocument();
-    expect(screen.getByTestId("ota-btn-install")).toBeInTheDocument();
-    expect(screen.getByTestId("ota-btn-restart")).toBeInTheDocument();
+    expect(screen.queryByTestId("ota-btn-download")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("ota-btn-install")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("ota-btn-restart")).not.toBeInTheDocument();
     expect(screen.getByTestId("ota-btn-notes")).toBeInTheDocument();
     expect(screen.getByTestId("ota-channel-stable")).toBeInTheDocument();
     expect(screen.getByTestId("ota-channel-beta")).toBeInTheDocument();
     expect(screen.getByTestId("ota-channel-development")).toBeInTheDocument();
     expect(screen.getByTestId("ota-btn-autocheck")).toBeInTheDocument();
-    expect(document.body.textContent).toContain("https://rltvota.rishabhslab.in");
+    expect(screen.getByTestId("ota-release-notes-box")).toBeVisible();
   });
 
   it("10. Selects Omarchy-inspired Light & Dark wallpapers and configures/previews/wakes the Clock & Running Waves Screensaver", () => {
@@ -524,11 +550,12 @@ describe("RL TV OS — Minimal UI, Dark Mode, System Volume HUD (0-100%), Audio 
     expect(screen.getByTestId("home-app-youtube")).toBeInTheDocument();
   });
 
-  it("16. Offers ten TV apps directly and keeps diagnostics free of runtime controls", () => {
+  it("16. Offers eleven TV apps directly and keeps diagnostics free of runtime controls", () => {
     render(<App />);
     fireEvent.click(screen.getByTestId("nav-tab-settings"));
     fireEvent.click(screen.getByTestId("settings-cat-applications"));
-    expect(screen.getAllByTestId(/^manage-open-/)).toHaveLength(10);
+    expect(screen.getAllByTestId(/^manage-open-/)).toHaveLength(11);
+    expect(screen.getByTestId("manage-open-mirror")).toHaveAccessibleName("Open Screen Mirroring");
     expect(screen.getByTestId("manage-open-youtube")).toHaveAccessibleName("Open YouTube");
     expect(screen.getByTestId("manage-open-kodi")).toBeInTheDocument();
     expect(screen.getByTestId("toggle-resume-last-app")).toBeInTheDocument();

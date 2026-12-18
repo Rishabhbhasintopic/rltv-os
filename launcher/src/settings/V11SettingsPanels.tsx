@@ -155,9 +155,9 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
         </div>
 
         <div data-testid="tv-apps-settings-list" className="space-y-2.5">
-          {INITIAL_APPS.map(({id, name, icon}, index) => {
+          {INITIAL_APPS.map(({id, name, icon, integrationMode}, index) => {
             const profile = managedApps.find(app => app.appId === id);
-            const native = id === "kodi";
+            const native = integrationMode === "MODE_1_NATIVE";
             return (
               <div key={id} className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${tileBg}`}>
                 <div className="flex items-center gap-3">
@@ -165,7 +165,7 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
                   <div>
                     <div className="font-bold text-sm">{name}</div>
                     <div className={`text-xs mt-0.5 ${subCls}`}>
-                      {native ? "Native media center" : id === "youtube" ? "YouTube TV on the web" : "Web app"}
+                      {id === "mirror" ? "AirPlay · Mac, iPhone and iPad" : id === "jellyfin" ? "Native Jellyfin player · Sign in inside the app" : native ? "Native media center" : id === "youtube" ? "YouTube TV on the web" : "Web app"}
                       {!native && profile?.running && ` · Running · ${profile.rssMb} MB`}
                       {!native && profile?.cookiesPresent && " · Saved session"}
                     </div>

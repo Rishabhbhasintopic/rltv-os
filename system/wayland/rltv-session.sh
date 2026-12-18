@@ -28,11 +28,6 @@ export GDK_BACKEND=wayland
 export WLR_NO_HARDWARE_CURSORS=1
 export WLR_RENDERER_ALLOW_SOFTWARE=1
 
-if systemd-detect-virt -q 2>/dev/null; then
-    export WLR_RENDERER=pixman
-    export LIBGL_ALWAYS_SOFTWARE=1
-fi
-
 if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -w "${XDG_RUNTIME_DIR}" ]; then
     export XDG_RUNTIME_DIR="/tmp/rltv-runtime-$(id -u)"
     mkdir -p "${XDG_RUNTIME_DIR}"
@@ -72,11 +67,51 @@ sudo -n mkdir -p /run/rltv /run/rltv/locks /var/lib/rltv 2>/dev/null || true
 sudo -n chown -R rltv:rltv /run/rltv 2>/dev/null || true
 sudo -n touch /var/lib/rltv/auth-diagnostics.log /var/lib/rltv/auth-meta.json 2>/dev/null || true
 sudo -n chmod 666 /var/lib/rltv/auth-diagnostics.log /var/lib/rltv/auth-meta.json 2>/dev/null || true
+# A VM can drive HDMI through a passed-through GPU. Check the display and
+# render node on the same PCI device before trying accelerated composition.
+has_display_gpu() {
+    local card node status driver
+    for card in "$1"/card[0-9]*; do
+        [[ ${card##*/} =~ ^card[0-9]+$ ]] || continue
+        driver=$(readlink "$card/device/driver") || continue
+        case "${driver##*/}" in i915|xe|amdgpu) ;; *) continue ;; esac
+        for node in "$card"/device/drm/renderD*; do
+            [[ -r "$2/${node##*/}" && -w "$2/${node##*/}" ]] || continue
+            for status in "$card"-*/status; do
+                if [[ -r "$status" ]] && grep -qx connected "$status"; then
+                    return 0
+                fi
+            done
+        done
+    done
+    return 1
+}
+
 LAUNCH_CMD="/usr/local/bin/rltv-app-supervisor"
 echo "[RLTV-SESSION] Starting Wayland Compositor with command: ${LAUNCH_CMD}"
 if [ -S /run/seatd.sock ] && [ -w /run/seatd.sock ]; then
     export LIBSEAT_BACKEND=seatd
-    exec dbus-run-session -- cage -s -- ${LAUNCH_CMD}
-else
-    exec dbus-run-session -- cage -s -- ${LAUNCH_CMD}
 fi
+# Keep the distro compositor available if a TV lacks the overlay runtime.
+COMPOSITOR=cage
+if [[ -x /opt/rltv/system/wayland/rltv-cage ]] && /opt/rltv/system/wayland/rltv-cage -v >/dev/null 2>&1; then
+    COMPOSITOR=/opt/rltv/system/wayland/rltv-cage
+fi
+if systemd-detect-virt -q 2>/dev/null; then
+    if has_display_gpu /sys/class/drm /dev/dri; then
+        echo "[RLTV-SESSION] Trying the attached GPU in this VM"
+        if dbus-run-session -- "$COMPOSITOR" -s -- "$LAUNCH_CMD"; then
+            exit 0
+        fi
+        echo "[RLTV-SESSION] GPU session failed, retrying with software rendering"
+    fi
+    export WLR_RENDERER=pixman
+    export LIBGL_ALWAYS_SOFTWARE=1
+fi
+if [[ "$COMPOSITOR" != cage ]]; then
+    if dbus-run-session -- "$COMPOSITOR" -s -- "$LAUNCH_CMD"; then
+        exit 0
+    fi
+    echo "[RLTV-SESSION] Overlay compositor unavailable, starting the distro compositor"
+fi
+exec dbus-run-session -- cage -s -- "$LAUNCH_CMD"

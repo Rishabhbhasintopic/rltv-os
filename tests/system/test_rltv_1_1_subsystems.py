@@ -261,6 +261,10 @@ def test_universal_search_watchlist_and_performance_service(tmp_path: Path):
     res_dune = ws.universal_search("Dune")
     assert len(res_dune["providers"]["watchlist"]) == 1
     assert len(res_dune["providers"]["externalShortcuts"]) >= 3
+    services = ws.universal_search("A & B/#")["providers"]["externalShortcuts"]
+    assert next(s["url"] for s in services if s["appId"] == "spotify") == (
+        "https://open.spotify.com/search/A%20%26%20B%2F%23"
+    )
 
     res_jelly = ws.universal_search("Jellyfin")
     assert len(res_jelly["providers"]["websites"]) == 1

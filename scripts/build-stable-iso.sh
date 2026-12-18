@@ -6,7 +6,7 @@ umask 022
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 version="$(cat "$repo/system/configuration/version")"
 [[ $EUID = 0 && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-base=$(realpath "${1:?Supply the original RL-TV-OS-1.3.0-amd64.iso}")
+base=$(realpath "${1:?Supply the pinned 1.5.0-r2 or original 1.3.0 amd64 ISO}")
 out="$repo/dist/$version"
 # Installer revisions do not change the installed OS version or OTA channel.
 image_version="$version"
@@ -14,13 +14,21 @@ if [[ "$version" == 1.5.0 ]]; then image_version="$version-r2"; fi
 name="RL-TV-OS-$image_version-amd64.iso"
 package="rltv-os-$version-amd64.tar.gz"
 test ! -e "$out/$name"
-echo "1dc1de3fcc20e6af43e520729e6daad67b5d532b6a8aac1fc5a7d89d7838b54d  $base" | sha256sum -c -
+case "$(sha256sum "$base" | cut -d" " -f1)" in
+    871dd120e72e3a8a24e0265e75a1d70cb9bb2a0b5dc39c8107fad874074401d2) r2=yes ;;
+    1dc1de3fcc20e6af43e520729e6daad67b5d532b6a8aac1fc5a7d89d7838b54d) r2=no ;;
+    *) echo "Unknown base ISO" >&2; exit 1 ;;
+esac
 (cd "$out"; sha256sum -c "$package.sha256")
 build=$(mktemp -d /var/tmp/rltv-iso.XXXXXXXX)
 trap 'rm -rf -- "$build"' EXIT
 root="$build/root"
 disc="$build/disc"
 mkdir -p "$disc"/{boot/grub,live}
+if [[ $r2 = yes ]]; then
+    xorriso -osirrox on -indev "$base" -extract /boot/grub "$disc/boot/grub" \
+        -extract /efi.img "$disc/efi.img" -extract /efi "$disc/efi" -extract /.disk "$disc/.disk"
+fi
 xorriso -osirrox on -indev "$base" \
     -extract /boot/vmlinuz "$disc/boot/vmlinuz" \
     -extract /boot/initrd.img "$disc/boot/initrd.img" \
@@ -32,14 +40,16 @@ unsquashfs -no-progress -d "$root" "$build/base.squashfs"
 rm -rf "$root/opt/rltv" "$root/etc/systemd/system/rltv-waydroid.service"
 # Presets can re-enable disabled units on first boot. Remove the base's
 # lab-only packages inside the offline tree so they cannot start on a TV.
-dpkg --root="$root" --no-triggers --purge rinix-{installer,isolation-services,netd,drivers,fsd,core,ipc}
-chroot "$root" /sbin/ldconfig
-rm -f "$root/etc/systemd/system/multi-user.target.wants/rinixd.service"
-# This pair is installed outside dpkg and writes diagnostics over tty1.
-rm -f "$root/usr/bin/rinix-boot-telemetry" "$root/usr/lib/systemd/system/rinix-boot-telemetry.service"
-# Discard the service user's copied profile and separately licensed DRM module.
-rm -rf "$root/tmp/rinix" "$root/var/lib/rltv/ota/.kodi" "$root/usr/lib/chromium/WidevineCdm"
-rm -f "$root"/{home/rltv,root}/.local/lib/libwidevinecdm.so
+if [[ $r2 = no ]]; then
+    dpkg --root="$root" --no-triggers --purge rinix-{installer,isolation-services,netd,drivers,fsd,core,ipc}
+    chroot "$root" /sbin/ldconfig
+    rm -f "$root/etc/systemd/system/multi-user.target.wants/rinixd.service"
+    # This pair is installed outside dpkg and writes diagnostics over tty1.
+    rm -f "$root/usr/bin/rinix-boot-telemetry" "$root/usr/lib/systemd/system/rinix-boot-telemetry.service"
+    # Discard the service user's copied profile and separately licensed DRM module.
+    rm -rf "$root/tmp/rinix" "$root/var/lib/rltv/ota/.kodi" "$root/usr/lib/chromium/WidevineCdm"
+    rm -f "$root"/{home/rltv,root}/.local/lib/libwidevinecdm.so
+fi
 "$repo/scripts/configure-system.sh" "$build/overlay"
 chown -R root:root "$build/overlay"
 chmod -R a+rX,go-w "$build/overlay"
@@ -73,7 +83,7 @@ for db in "$root"/etc/{group,gshadow}; do
     sed -i -E 's/([:,])rinix,/\1/g;s/,rinix$//;s/:rinix$/:/' "$db"
 done
 echo uninitialized > "$root/etc/machine-id"
-ln -s /etc/machine-id "$root/var/lib/dbus/machine-id"
+ln -sfn /etc/machine-id "$root/var/lib/dbus/machine-id"
 rm -f "$root/etc/resolv.conf"
 touch "$root/etc/resolv.conf"
 rm -f "$root"/usr/share/doc/python3-aiohttp/examples/server.{key,crt}
@@ -85,7 +95,15 @@ if find "$root" \( -iname '*waydroid*' -o -iname '*widevinecdm*' -o -name 'rinix
 fi
 awk -F: '$2 !~ /^[!*]/ {exit 1}' "$root/etc/shadow"
 test -s "$root/opt/rltv/system/scripts/rltv-install-confirm.py"
-chroot "$root" /usr/bin/python3 -IB -c 'import curses, evdev'
+if [[ $(uname -m) == x86_64 ]]; then
+    chroot "$root" /usr/bin/python3 -IB -c 'import curses, evdev'
+else
+    test -f "$root/usr/lib/python3/dist-packages/evdev/__init__.py"
+    test -x "$root/usr/bin/python3"
+fi
+test -x "$root/opt/rltv/system/mirror/runtime/uxplay"
+test -x "$root/opt/rltv/system/jellyfin/player/bin/jellyfinmediaplayer"
+test -x "$root/opt/rltv/system/wayland/rltv-cage"
 cat > "$disc/boot/grub/grub.cfg" <<CFG
 set default=0
 set timeout=6
@@ -109,7 +127,17 @@ menuentry "RLTV OS $version - HDMI compatibility (1280x720)" {
 }
 CFG
 mksquashfs "$root" "$disc/live/filesystem.squashfs" -noappend -no-progress -comp zstd -Xcompression-level 8 -processors 4
-grub-mkrescue -o "$build/$name" "$disc" -- -volid "RLTV_OS_${image_version//[.-]/_}"
+if [[ $r2 = yes ]]; then
+    # Rebuild BIOS and UEFI partition bounds for the new SquashFS size.
+    xorriso -as mkisofs -R -V "RLTV_OS_${image_version//[.-]/_}" \
+        --grub2-mbr "--interval:local_fs:0s-15s:zero_mbrpt,zero_gpt,zero_apm:$base" \
+        --protective-msdos-label -partition_cyl_align off -efi-boot-part --efi-boot-image \
+        -c boot.catalog -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 \
+        -boot-info-table --grub2-boot-info -eltorito-alt-boot -e efi.img -no-emul-boot \
+        -o "$build/$name" "$disc"
+else
+    grub-mkrescue -o "$build/$name" "$disc" -- -volid "RLTV_OS_${image_version//[.-]/_}"
+fi
 xorriso -indev "$build/$name" -report_el_torito plain > "$build/boot.txt"
 grep -q BIOS "$build/boot.txt"
 grep -q UEFI "$build/boot.txt"

@@ -100,7 +100,7 @@ export const DEFAULT_KEYMAP: KeyMapConfig = {
 
   AudioVolumeUp: "VOL_UP",
   PageUp: "VOL_UP",
-  F10: "VOL_UP",
+  F12: "VOL_UP",
   KEY_VOLUMEUP: "VOL_UP",
   "115": "VOL_UP",
 
@@ -111,7 +111,7 @@ export const DEFAULT_KEYMAP: KeyMapConfig = {
   "114": "VOL_DOWN",
 
   AudioVolumeMute: "MUTE",
-  F12: "MUTE",
+  F10: "MUTE",
   KEY_MUTE: "MUTE",
   "113": "MUTE"
 };
@@ -285,7 +285,8 @@ export class SpatialNavigationEngine {
 
     try {
       if (typeof el.scrollIntoView === "function") {
-        el.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+        // Repeating Left/Right can outrun or restart a smooth scroll on long TV rails.
+        el.scrollIntoView({ behavior: group === "dock" ? "instant" : "smooth", block: "nearest", inline: "nearest" });
       }
     } catch {
       // jsdom or older scrollIntoView options fallback

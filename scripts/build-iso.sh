@@ -53,6 +53,7 @@ check_prerequisites() {
 prepare_launcher_and_overlay() {
     log "Step 1/5: Building production RL TV Launcher bundle..."
     "${ROOT_DIR}/scripts/build-launcher.sh"
+    python3 "${ROOT_DIR}/scripts/prepare-jellyfin.py"
 }
 
 prepare_debian13_chroot() {

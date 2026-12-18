@@ -42,15 +42,28 @@ def test_remote_launch_routes_and_search(tmp_path: Path, monkeypatch):
             result = await committed.json()
             assert result["ok"] and result["length"] == 7 and "text" not in result
             assert "text" not in manager.osk_svc.committed_history[-1]
+            for native_id in ("kodi", "jellyfin"):
+                with monkeypatch.context() as patch:
+                    patch.setattr(manager, "get_active_supervised_app", lambda: native_id)
+                    patch.setattr(manager.kodi_remote, "send", lambda key, active: key == "OK" and active())
+                    remote = await client.post("/api/remote/event", json={
+                        "action": "OK", "deviceName": "HDMI-CEC TV Remote", "type": "REMOTE_KEY",
+                    })
+                    assert (await remote.json()) == {"ok": True, "broadcasted": 0}
+                    assert await manager.route_native_remote("MENU")
+                    assert calls[-1] == ("launcher", "/?controls=1")
+
             with monkeypatch.context() as patch:
-                patch.setattr(manager, "get_active_supervised_app", lambda: "kodi")
-                patch.setattr(manager.kodi_remote, "send", lambda key, active: key == "OK" and active())
-                remote = await client.post("/api/remote/event", json={
-                    "action": "OK", "deviceName": "HDMI-CEC TV Remote", "type": "REMOTE_KEY",
-                })
-                assert (await remote.json()) == {"ok": True, "broadcasted": 0}
+                patch.setattr(manager, "get_active_supervised_app", lambda: "mirror")
+                before = len(calls)
+                patch.setattr(manager, "display_key", lambda key: key == "MENU")
                 assert await manager.route_native_remote("MENU")
-                assert calls[-1] == ("launcher", "/?controls=1")
+                assert len(calls) == before
+                reply = await client.post("/api/remote/event", json={
+                    "action": "BACK", "deviceName": "HDMI-CEC TV Remote", "type": "REMOTE_KEY",
+                })
+                assert (await reply.json())["ok"]
+                assert calls[before:] == [("launcher", "")]
 
             async def launch(app_id, search=""):
                 return await client.post("/api/apps/launch", json={
@@ -58,15 +71,17 @@ def test_remote_launch_routes_and_search(tmp_path: Path, monkeypatch):
                 })
 
             for app_id in ("youtube", "netflix", "primevideo", "jiohotstar", "spotify",
-                           "sonyliv", "kodi", "plex", "jellyfin", "browser"):
+                           "sonyliv", "kodi", "plex", "jellyfin", "browser", "mirror"):
                 reply = await launch(app_id)
                 data = await reply.json()
                 assert reply.status == 200 and data["ok"] and data["supervised"], (app_id, data)
                 assert calls[-1] == (app_id, "")
-            for app_id in ("youtube", "netflix", "primevideo", "browser"):
+            for app_id in ("youtube", "netflix", "primevideo", "spotify", "browser"):
                 reply = await launch(app_id, "A & B/#")
                 assert reply.status == 200 and calls[-1][0] == app_id
                 assert calls[-1][1].endswith("A%20%26%20B%2F%23")
+            assert calls[-1] == ("browser", "https://www.google.com/search?q=A%20%26%20B%2F%23")
+            assert app_mgr_mod.APP_REGISTRY["browser"]["url"] == "https://www.google.com/"
             assert (await launch("kodi", "test")).status == 400
             catalog = await (await client.get("/api/apps/managed")).json()
             assert {item["appId"] for item in catalog["apps"]} == set(app_mgr_mod.APP_REGISTRY)
@@ -92,6 +107,7 @@ def test_tv_boot_and_app_switcher_have_no_package_runtime():
             assert tag not in content, (path, tag)
     assert app_mgr_mod.APP_REGISTRY["youtube"]["url"] == "https://www.youtube.com/tv"
     assert app_mgr_mod.APP_REGISTRY["kodi"]["url"] == "native://kodi"
+    assert app_mgr_mod.APP_REGISTRY["jellyfin"]["url"] == "native://jellyfin"
     assert not (REPO_ROOT / "system/services/rltv-waydroid.service").exists()
 
 

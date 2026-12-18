@@ -17,6 +17,7 @@ export function TVBrand({app}: {app: UniversalAppManifest}) {
       case "jiohotstar": return <><svg viewBox="0 0 48 48"><path fill="#ff6ddd" d="M24 0Q27 21 48 24Q27 27 24 48Q21 27 0 24Q21 21 24 0"/></svg>JioHotstar</>;
       case "spotify": return <><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="23" fill="#1ed760"/><path d="M10 18 Q24 13 38 20 M12 25 Q24 21 35 27 M14 32 Q24 28 33 33" strokeWidth="3.4" strokeLinecap="round" stroke="#09120d" fill="none"/></svg>Spotify</>;
       case "plex": return <strong>ple<span>x</span></strong>;
+      case "mirror": return <><img src={app.icon} alt=""/><span>Screen<br/>Mirroring</span></>;
       case "browser": return <><Globe2/>Browser</>;
       case "sonyliv": return <><b>SONY</b>LIV</>;
       case "jellyfin": case "kodi": return <><img src={app.icon} alt=""/>{app.name}</>;

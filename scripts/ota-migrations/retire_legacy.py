@@ -13,6 +13,17 @@ import tempfile
 
 
 def obsolete_files():
+    # Archive the old Kodi service alongside the Beta 4 rollback, never its user data.
+    for name in ("addon.xml", "art/active.png", "art/field.png", "art/focus.png",
+                 "art/mark.png", "art/night.png", "client.py", "playback.py", "remote.xml",
+                 "resources/skins/Default/720p/Library.xml", "service.py"):
+        yield f"opt/rltv/system/jellyfin/{name}"
+    # The separate Jellyfin prototype shipped two files absent from the main branch.
+    for name in ("jellyfin_connect.html", "rltv_jellyfin_client.py"):
+        yield f"opt/rltv/system/app-adapter/{name}"
+    for source in ("netflix_tv", "sonyliv_tv"):
+        for suffix in ("css", "js"):
+            yield f"opt/rltv/system/app-adapter/chromium-tv-extension/{source}.{suffix}"
     for folder in ("", "app-adapter/"):
         for module in ("rltv_waydroid_manager", "rltv_waydroid_service", "rltv_android_app_manager"):
             yield f"opt/rltv/system/{folder}{module}.py"

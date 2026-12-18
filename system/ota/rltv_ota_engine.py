@@ -78,7 +78,15 @@ def compare_versions(a: str, b: str) -> int:
         return 1
     if apre and not bpre:
         return -1
-    return -1 if apre < bpre else 1
+    # Betas 1–9 use beta.N. The first double-digit beta uses beta10 so
+    # pre-existing clients that compare strings can still upgrade directly.
+    def identifiers(value):
+        value = re.sub(r"^beta([0-9]+)$", r"beta.\1", value)
+        return tuple((0, int(item)) if item.isdigit() else (1, item)
+                     for item in value.split("."))
+
+    left, right = identifiers(apre), identifiers(bpre)
+    return (left > right) - (left < right)
 
 
 def canonical_manifest_bytes(manifest: Dict[str, Any]) -> bytes:
@@ -185,6 +193,7 @@ class RLTVOTAEngine:
         self._lock = threading.RLock()
         self.state: Dict[str, Any] = self._load_state()
         self.history: List[Dict[str, Any]] = self._load_history()
+        self._published = self.state.copy()
 
     def _load_state(self) -> Dict[str, Any]:
         default_state: Dict[str, Any] = {
@@ -234,6 +243,15 @@ class RLTVOTAEngine:
 
     def _save_state(self) -> None:
         atomic_write_json(self.state_file, self.state)
+        self._published = self.state.copy()
+
+    def _clear_offer(self) -> None:
+        self.state.update({
+            "latestVersion": None, "releaseName": "", "releaseNotes": "", "releaseDate": "",
+            "manifest": None, "mandatory": False, "rebootRequired": False, "updateAvailable": False,
+            "downloaded": False, "downloadedFile": None, "downloadProgress": 0,
+            "downloadedBytes": 0, "totalBytes": 0, "installProgress": 0,
+        })
 
     def _load_history(self) -> List[Dict[str, Any]]:
         if self.history_file.is_file():
@@ -310,12 +328,10 @@ class RLTVOTAEngine:
                 if ch not in VALID_CHANNELS:
                     return {"ok": False, "message": f"Invalid channel: {channel}"}
                 if ch != self.state.get("channel"):
-                    self.state["channel"] = ch
-                    self.state["updateAvailable"] = False
-                    self.state["manifest"] = None
-                    self.state["downloaded"] = False
-                    self.state["downloadedFile"] = None
-                    self.state["downloadProgress"] = 0
+                    if self.state.get("pendingRebootVersion"):
+                        return {"ok": False, "message": "Restart the TV before changing channels."}
+                    self._clear_offer()
+                    self.state.update(channel=ch, lastCheckedAt=None, serverStatus="unknown")
                     self.state["status"] = "idle"
                     self.state["lastError"] = None
             if auto_check is not None:
@@ -343,20 +359,22 @@ class RLTVOTAEngine:
         return [v for _, v in sorted(matches, reverse=True)]
 
     def get_status(self) -> Dict[str, Any]:
-        with self._lock:
-            cur = self.get_current_version()
-            rollback_versions = self._rollback_candidates()
-            return {
-                **self.state,
-                "currentVersion": cur,
-                "serverUrl": self.get_base_url(),
-                "product": self.get_product(),
-                "architecture": self.get_arch(),
-                "availableChannels": list(VALID_CHANNELS),
-                "rollbackVersions": rollback_versions,
-                "history": self.history[:20],
-                "playbackActive": self.is_playback_active(),
-            }
+        # The worker holds the operation lock through network I/O and the
+        # installer. Read a completed snapshot so progress requests never
+        # wait on that lock or block the daemon's HTTP event loop.
+        cur = self.get_current_version()
+        rollback_versions = self._rollback_candidates()
+        return {
+            **self._published,
+            "currentVersion": cur,
+            "serverUrl": self.get_base_url(),
+            "product": self.get_product(),
+            "architecture": self.get_arch(),
+            "availableChannels": list(VALID_CHANNELS),
+            "rollbackVersions": rollback_versions,
+            "history": self.history[:20],
+            "playbackActive": self.is_playback_active(),
+        }
 
     def validate_manifest(self, manifest: Dict[str, Any], expected_channel: str) -> Tuple[bool, str]:
         required = (
@@ -433,6 +451,7 @@ class RLTVOTAEngine:
                 manifest = json.loads(raw)
             except urllib.error.HTTPError as exc:
                 if exc.code == 404:
+                    self._clear_offer()
                     self.state["serverStatus"] = "online"
                     self.state["lastCheckedAt"] = now_ts
                     self.state["updateAvailable"] = False
@@ -460,6 +479,7 @@ class RLTVOTAEngine:
 
             valid, reason = self.validate_manifest(manifest, channel)
             if not valid:
+                self._clear_offer()
                 self.state["status"] = "failed"
                 self.state["updateAvailable"] = False
                 self.state["lastError"] = reason
@@ -553,7 +573,7 @@ class RLTVOTAEngine:
                 return {"ok": True, "message": f"Update v{version} already downloaded and verified.", "ota": self.get_status()}
 
             existing = part_pkg.stat().st_size if part_pkg.is_file() else 0
-            if existing > expected_size:
+            if existing >= expected_size and part_pkg.is_file():
                 part_pkg.unlink(missing_ok=True)
                 existing = 0
 
@@ -595,7 +615,11 @@ class RLTVOTAEngine:
                             written_this_call += len(chunk)
                             self.state["downloadedBytes"] = existing
                             self.state["downloadProgress"] = min(100, int((existing * 100) / max(1, expected_size)))
-                            self._save_state()
+                            # Resume uses the actual .part size, so progress need
+                            # not rewrite state.json for every 64 KiB of data.
+                            self._published = self.state.copy()
+                        if existing < expected_size:
+                            raise InterruptedError("Connection closed early")
             except InterruptedError as exc:
                 self.state["status"] = "failed"
                 self.state["lastError"] = f"Download interrupted at {existing}/{expected_size} bytes (resumable): {exc}"

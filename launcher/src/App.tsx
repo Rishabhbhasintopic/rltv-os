@@ -1,5 +1,6 @@
+import { playCue, soundsEnabled, SOUNDS_KEY } from "./services/navigationSounds";
 import { TVBrand, sceneFor } from "./components/TVBrand";
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import {
   Home,
   LayoutGrid,
@@ -8,6 +9,7 @@ import {
   Wifi,
   WifiOff,
   Play,
+  MoveHorizontal,
   Star,
   Sun,
   Moon,
@@ -22,6 +24,7 @@ import {
   RemoteKeyEventLog
 } from "./navigation/NavigationEngine";
 import { INITIAL_APPS } from "./services/appCatalog";
+import { cacheOrder, moveApp, orderedApps, readOrder } from "./services/homeOrder";
 import {
   EMPTY_TELEMETRY,
   SystemTelemetry,
@@ -208,7 +211,6 @@ export const App: React.FC = () => {
   const [customBindings, setCustomBindings] = useState<Record<string, CustomKeyBinding>>({});
   const capturingRemoteKeyRef = useRef<boolean>(false);
   const apps = INITIAL_APPS;
-  const [heroAppId, setHeroAppId] = useState<string>("youtube");
   const [favorites, setFavorites] = useState<string[]>(() => loadFavorites());
   const [theme, setThemeState] = useState<UITheme>(() => loadSavedTheme());
   const [wallpaperLight, setWallpaperLight] = useState<string>(() =>
@@ -239,14 +241,21 @@ export const App: React.FC = () => {
   });
   const pendingSaves = useRef(0);
   const saveQueue = useRef(Promise.resolve());
-  const [homeConfig, setHomeConfig] = useState<HomeConfig>(DEFAULT_HOME_CONFIG);
+  const [homeConfig, setHomeConfig] = useState<HomeConfig>(() => ({ ...DEFAULT_HOME_CONFIG, appOrder: readOrder() }));
+  const [editOrder, setEditOrder] = useState<string[] | null>(null);
+  const savedApps = useMemo(() => orderedApps(homeConfig.appOrder, favorites), [homeConfig.appOrder, favorites]);
+  const sortedApps = useMemo(() => editOrder === null ? savedApps : orderedApps(editOrder, favorites),
+    [editOrder, savedApps, favorites]);
+  const firstAppId = savedApps[0].id;
+  const [heroAppId, setHeroAppId] = useState(firstAppId);
+  const hasInteracted = useRef(false);
   const [weather, setWeather] = useState<WeatherInfo | null>(null);
   const [recentActivity, setRecentActivity] = useState<RecentActivityItem[]>([]);
   const [universalResults, setUniversalResults] = useState<Record<string, any> | null>(null);
   const [brightnessBackend, setBrightnessBackend] = useState<"ddcutil" | "software">("software");
   const screensaverActiveRef = useRef<boolean>(false);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [focusedId, setFocusedId] = useState<string>("home-app-youtube");
+  const [focusedId, setFocusedId] = useState<string>("home-app-" + firstAppId);
   const [overlayOpen, setOverlayOpen] = useState(false);
 
   const [oskState, setOskState] = useState<{
@@ -268,6 +277,8 @@ export const App: React.FC = () => {
   const [telemetry, setTelemetry] = useState<SystemTelemetry>(EMPTY_TELEMETRY);
   const [overscanPx, setOverscanPx] = useState<number>(12);
   const [volume, setVolume] = useState<number>(80);
+  const [navigationSounds, setNavigationSounds] = useState(soundsEnabled);
+  const soundSave = useRef<Promise<unknown> | null>(null);
   const [muted, setMuted] = useState<boolean>(false);
   const [volHudVisible, setVolHudVisible] = useState<boolean>(false);
   const [volHudSink, setVolHudSink] = useState<string>("");
@@ -567,7 +578,12 @@ export const App: React.FC = () => {
   const refreshTelemetry = useCallback(() => {
     if (polling.current) return;
     polling.current = true;
+    const initialPreference = soundSave.current === null;
     systemBridge.fetchTelemetry().then((data) => {
+      if (initialPreference && soundSave.current === null &&
+          typeof data.navigationSounds === "boolean") {
+        setNavigationSounds(data.navigationSounds);
+      }
       setTelemetry(data);
       if (typeof data.volumePercent === "number") setVolume(data.volumePercent);
       if (typeof data.muted === "boolean") setMuted(data.muted);
@@ -650,8 +666,11 @@ export const App: React.FC = () => {
       if (msg.type === "TV_POWER_STATE") {
         setStandby(Boolean(msg.isStandby));
       } else if (msg.type === "UI_NAVIGATE_TAB" && ["home", "apps", "search", "settings"].includes(msg.tab)) {
+        hasInteracted.current = true;
+        setEditOrder(null);
         setActiveTab(msg.tab as TopTab);
       } else if (msg.type === "UI_SEARCH" && typeof msg.query === "string") {
+        hasInteracted.current = true;
         setSearchQuery(msg.query);
         setActiveTab("search");
       } else if (msg.type === "UI_START_SCREENSAVER") {
@@ -673,7 +692,7 @@ export const App: React.FC = () => {
   const refreshV11Data = useCallback(() => {
     const before = saveQueue.current;
     v11Bridge.getHomeConfig().then((res) => {
-      if (res?.config && before === saveQueue.current && !pendingSaves.current) setHomeConfig((prev) => ({ ...prev, ...res.config }));
+      if (res?.ok && res.config && before === saveQueue.current && !pendingSaves.current) setHomeConfig((prev) => ({ ...prev, ...res.config }));
     });
     v11Bridge.getWeather().then((w) => {
       if (w) setWeather(w);
@@ -717,6 +736,7 @@ export const App: React.FC = () => {
     saveQueue.current = saveQueue.current.then(async () => {
       const saved = await v11Bridge.saveHomeConfig(patch);
       if (!saved?.ok) showToast("Settings offline · changes apply until restart");
+      else if (patch.appOrder) showToast(patch.appOrder.length ? "App order saved" : "Default order restored");
       if (patch.weatherCity) {
         v11Bridge.getWeather().then((w) => {
           if (w) setWeather(w);
@@ -724,6 +744,42 @@ export const App: React.FC = () => {
       }
     }).catch(() => showToast("Could not save preferences")).finally(() => { pendingSaves.current -= 1; });
   }, [showToast]);
+
+  useEffect(() => {
+    if (!isStandaloneOsk) cacheOrder(homeConfig.appOrder);
+  }, [homeConfig.appOrder, isStandaloneOsk]);
+
+  useEffect(() => {
+    if (activeTab !== "home" || standby || screensaverActive || overlayOpen || oskState.visible) {
+      setEditOrder(null);
+    }
+  }, [activeTab, standby, screensaverActive, overlayOpen, oskState.visible]);
+
+  const startMove = () => {
+    const id = "home-app-" + heroApp.id;
+    if (navRef.current.setFocus(id)) {
+      syncFocus(id);
+      setEditOrder(savedApps.map(app => app.id));
+    }
+  };
+
+  const finishMove = useCallback((save: boolean) => {
+    if (save && editOrder !== null) {
+      const changed = editOrder.length === 0 ? homeConfig.appOrder?.length :
+        editOrder.some((id, index) => id !== savedApps[index]?.id);
+      if (changed) handleSaveHomeConfig({ appOrder: editOrder });
+    }
+    setEditOrder(null);
+  }, [editOrder, savedApps, homeConfig.appOrder, handleSaveHomeConfig]);
+
+  const moveSelected = useCallback((direction: -1 | 1) => {
+    setEditOrder(order => {
+      if (!order) return null;
+      const ids = order.length ? order : orderedApps([], favorites).map(app => app.id);
+      const next = moveApp(ids, heroApp.id, direction);
+      return next === ids ? order : next;
+    });
+  }, [heroApp.id, favorites]);
 
   const openOsk = useCallback(
     (config: {
@@ -850,6 +906,7 @@ export const App: React.FC = () => {
         return;
       }
       if (task === "system:home") {
+        setEditOrder(null);
         setActiveTab("home");
         return;
       }
@@ -937,9 +994,29 @@ export const App: React.FC = () => {
     }, 20);
   }, [syncFocus]);
 
+  const cue = useCallback((kind: "move" | "click") => {
+    if (navigationSounds && !muted && volume > 0 && !standby) playCue(kind);
+  }, [navigationSounds, muted, volume, standby]);
+
+  const toggleSounds = () => {
+    const enabled = !navigationSounds;
+    setNavigationSounds(enabled);
+    try { localStorage.setItem(SOUNDS_KEY, enabled ? "on" : "off"); } catch {}
+    if (enabled && !muted && volume > 0) playCue("click");
+    // Preserve rapid remote toggles in order, even if the backend is busy.
+    const save = () => systemBridge.updateDisplaySettings({ navigationSounds: enabled });
+    soundSave.current = soundSave.current ? soundSave.current.then(save, save) : save();
+  };
+
   const dispatchAction = useCallback(
     (action: RemoteAction, rawEvent?: Partial<RemoteKeyEventLog>) => {
       const engine = navRef.current;
+      hasInteracted.current = true;
+      if (["UP", "DOWN", "LEFT", "RIGHT"].includes(action)) cue("move");
+      if (["BACK", "HOME", "MENU", "LONG_PRESS_OK"].includes(action)) cue("click");
+      // OK normally triggers a DOM click. In edit mode we consume it here.
+      if (action === "OK" && editOrder !== null && activeTab === "home" &&
+          engine.getActiveScope() === "root") cue("click");
       setLastKeyEvent({
         timestamp: new Date().toLocaleTimeString([], { hour12: false }),
         rawCode: rawEvent?.rawCode || action,
@@ -951,6 +1028,19 @@ export const App: React.FC = () => {
         activeScope: engine.getActiveScope()
       });
 
+      if (editOrder !== null && activeTab === "home" && engine.getActiveScope() === "root") {
+        if (action === "LEFT" || action === "RIGHT") {
+          moveSelected(action === "LEFT" ? -1 : 1);
+          return;
+        }
+        if (action === "UP") { setEditOrder([]); return; }
+        if (action === "DOWN") return;
+        if (action === "OK" || action === "BACK") {
+          finishMove(action === "OK");
+          return;
+        }
+        if (action === "HOME" || action === "MENU" || action === "LONG_PRESS_OK") finishMove(false);
+      }
       if (action === "UP" || action === "DOWN" || action === "LEFT" || action === "RIGHT") {
         const nextId = engine.move(action);
         syncFocus(nextId);
@@ -1023,6 +1113,10 @@ export const App: React.FC = () => {
     },
     [
       activeTab,
+      cue,
+      editOrder,
+      moveSelected,
+      finishMove,
       heroAppId,
       oskState.visible,
       overlayOpen,
@@ -1088,7 +1182,9 @@ export const App: React.FC = () => {
       }
       if (e.key === "AudioVolumeMute" || e.key === "VolumeMute" || e.key === "F10") {
         e.preventDefault();
-        handleToggleMute();
+        // The input daemon already toggles hardware Mute and sends VOLUME_OSD.
+        // Only the keyboard shortcut needs a request from the launcher.
+        if (e.key === "F10" && !e.repeat) handleToggleMute();
         return;
       }
 
@@ -1147,30 +1243,29 @@ export const App: React.FC = () => {
       if (isStandaloneOsk) {
         engine.pushScope("osk", "osk-char-1-0");
         syncFocus("osk-char-1-0");
-      } else {
+      } else if ((!hasInteracted.current || !engine.getCurrentFocusId()) && engine.getActiveScope() === "root") {
         const id = initialTabParam === "settings" ? "settings-cat-display" :
-          initialTabParam === "search" ? "search-trigger" : initialTabParam === "apps" ? "grid-app-youtube" : "home-app-youtube";
+          initialTabParam === "search" ? "search-trigger" : initialTabParam === "apps" ? "grid-app-" + firstAppId : "home-app-" + firstAppId;
         syncFocus(engine.setFocus(id) ? id : engine.ensureValidFocus());
         if (urlParams.get("controls") === "1") openOverlay();
+        else if (urlParams.get("ambient") === "1") handlePreviewScreensaver();
       }
     }, 30);
     return () => clearTimeout(initTimer);
-  }, [isStandaloneOsk, syncFocus]);
+  }, [isStandaloneOsk, syncFocus, firstAppId]);
 
-  const sortedApps = [...apps].sort((a, b) => {
-    const af = favorites.includes(a.id) ? 0 : 1;
-    const bf = favorites.includes(b.id) ? 0 : 1;
-    return af - bf;
-  });
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isStandaloneOsk || activeTab !== "home" || navRef.current.getActiveScope() !== "root") return;
     const id = navRef.current.getCurrentFocusId();
     if (id.startsWith("home-app-") && !navRef.current.getElementById(id)) {
       if (navRef.current.setFocus("home-app-" + heroApp.id)) syncFocus("home-app-" + heroApp.id);
     }
-    if (id === "home-app-" + heroApp.id) navRef.current.getElementById(id)?.scrollIntoView?.({inline:"nearest", block:"nearest"});
-  }, [apps, favorites, activeTab, isStandaloneOsk, syncFocus]);
+    // Reordering a keyed button doesn't fire a focus event. Keep both
+    // neighbors visible while moving so the next swap can be anticipated.
+    if (id.startsWith("home-app-")) navRef.current.getElementById(id)?.scrollIntoView?.({
+      behavior: "instant", inline: editOrder === null ? "nearest" : "center", block: "nearest"
+    });
+  }, [sortedApps, activeTab, isStandaloneOsk, syncFocus]);
 
   const filteredSearchApps = searchQuery.trim()
     ? apps.filter(
@@ -1182,9 +1277,16 @@ export const App: React.FC = () => {
 
   const isOnline = telemetry.wifiConnected || telemetry.ethernetConnected || Boolean(telemetry.ipAddress);
 
+  const clickCue = (event: React.MouseEvent) => {
+    hasInteracted.current = true;
+    if ((event.target as Element).closest("button, [data-focus-id], [role=button], input, select, a")) {
+      cue("click");
+    }
+  };
+
   if (isStandaloneOsk) {
     return (
-      <div className={`w-screen h-screen bg-transparent flex items-end justify-center ${isDark ? "theme-dark" : ""}`}>
+      <div onClickCapture={clickCue} className={`w-screen h-screen bg-transparent flex items-end justify-center ${isDark ? "theme-dark" : ""}`}>
         <OnScreenKeyboard
           visible={true}
           label={oskState.label}
@@ -1206,6 +1308,7 @@ export const App: React.FC = () => {
   return (
     <div
       data-testid="rltv-root"
+      onClickCapture={clickCue}
       data-theme={theme}
       data-view={activeTab}
       className={`relative w-screen h-screen overflow-hidden flex flex-col transition-colors duration-500 ${
@@ -1442,11 +1545,13 @@ export const App: React.FC = () => {
                       <h1 data-testid="hero-title" className={heroApp.name.length > 12 ? "long-title" : ""}>{heroApp.name}</h1>
                       <p>{heroApp.description}</p>
                     </div>
-                    <div className="hero-actions">
+                    <div className="hero-actions" data-editing={editOrder !== null}>
                       <button type="button" data-testid="hero-open-btn" data-focus-id="hero-open-btn" data-focus-scope="root"
+                        disabled={editOrder !== null}
                         data-focus-row={1} data-focus-col={0} data-focus-down={"home-app-" + heroApp.id}
                         onClick={() => launchAppById(heroApp.id)}><Play fill="currentColor"/> Open</button>
                       <button type="button" data-testid="hero-fav-btn" data-focus-id="hero-fav-btn" data-focus-scope="root"
+                        disabled={editOrder !== null}
                         data-focus-row={1} data-focus-col={1} data-focus-down={"home-app-" + heroApp.id}
                         aria-pressed={isHeroFav} onClick={() => toggleFavorite(heroApp.id)}>
                         <Star fill={isHeroFav ? "#ffd580" : "none"}/>{isHeroFav ? "Favorited" : "Add to favorites"}
@@ -1455,29 +1560,53 @@ export const App: React.FC = () => {
                   </section>
                 )}
               </div>
-              <section aria-label="Apps Dock" className="shelf">
-                <div className="shelf-head">
-                  <h2>Your apps</h2>
+              <section aria-label="Apps Dock" className="shelf" data-editing={editOrder !== null}>
+                <div className="shelf-head" aria-live="polite" aria-atomic="true">
+                  <h2>{editOrder === null ? "Your apps" : <><MoveHorizontal/> Move {heroApp.name}</>}</h2>
                   <span>{String(sortedApps.findIndex(a => a.id === heroApp.id) + 1).padStart(2, "0")} <em>/</em> {String(sortedApps.length).padStart(2, "0")}</span>
+                  {editOrder?.length === 0 && <span className="order-preview">Default order · Favorites first</span>}
                 </div>
                 <div className="tv-rail">
                   {sortedApps.map((app, idx) => (
                     <button key={app.id} type="button" aria-label={app.name}
                       data-testid={"home-app-" + app.id} data-focus-id={"home-app-" + app.id}
                       data-focus-scope="root" data-focus-row={2} data-focus-col={idx} data-focus-group="dock"
-                      onFocus={() => setHeroAppId(app.id)}
-                      onClick={() => launchAppById(app.id)}>
+                      data-focus-down="move-app"
+                      data-moving={editOrder !== null && app.id === heroApp.id}
+                      data-selected={focusedId === "move-app" && app.id === heroApp.id}
+                      onFocus={() => { if (editOrder === null) setHeroAppId(app.id); }}
+                      onClick={() => {
+                        if (editOrder === null) launchAppById(app.id);
+                        else if (app.id === heroApp.id) finishMove(true);
+                      }}>
                       <TVBrand app={app}/>
                       <span>{favorites.includes(app.id) && <Star fill="currentColor"/>}{app.name}</span>
+                      {editOrder !== null && app.id === heroApp.id && <>
+                        {idx > 0 && <i aria-hidden="true" className="move-left">‹</i>}
+                        {idx < sortedApps.length - 1 && <i aria-hidden="true" className="move-right">›</i>}
+                      </>}
                     </button>
                   ))}
                 </div>
               </section>
               <div className="remote-guide">
-                <span><kbd>OK</kbd> Select</span><span><kbd>↑</kbd> {homeConfig.hiddenSections?.includes("hero") ? "Menu" : "Options"}</span><span><kbd>Hold OK</kbd> Controls</span>
-                {!homeConfig.hiddenSections?.includes("recent") && recentActivity.filter(r => r.kind === "app" && apps.some(a => a.id === r.itemId)).slice(0,2).map((rec,i) =>
-                  <button type="button" key={rec.id} data-focus-id={"recent-" + i} data-focus-scope="root"
-                    data-focus-row={3} data-focus-col={i} onClick={() => launchAppById(rec.itemId)}><Play/> {rec.title}</button>)}
+                {editOrder !== null ? <div className="move-guide">
+                  <button type="button" onClick={() => moveSelected(-1)} disabled={sortedApps[0].id === heroApp.id}><kbd>←</kbd> Left</button>
+                  <button type="button" onClick={() => moveSelected(1)} disabled={sortedApps.at(-1)?.id === heroApp.id}><kbd>→</kbd> Right</button>
+                  <button type="button" onClick={() => finishMove(true)}><kbd>OK</kbd> Save</button>
+                  <button type="button" onClick={() => finishMove(false)}><kbd>Back</kbd> Cancel</button>
+                  <button type="button" onClick={() => setEditOrder([])}><kbd>↑</kbd> Reset order</button>
+                </div> : <>
+                  <span><kbd>OK</kbd> Select</span><span><kbd>↑</kbd> {homeConfig.hiddenSections?.includes("hero") ? "Menu" : "Options"}</span>
+                  <button type="button" data-testid="move-app" data-focus-id="move-app" data-focus-row={3} data-focus-col={0}
+                    className="move-action" data-focus-up={"home-app-" + heroApp.id} data-focus-scope="root"
+                    aria-label={"Move " + heroApp.name} onClick={startMove}><kbd>↓</kbd> Move app</button>
+                  <span><kbd>Hold OK</kbd> Controls</span>
+                  {!homeConfig.hiddenSections?.includes("recent") && recentActivity.filter(r => r.kind === "app" && apps.some(a => a.id === r.itemId)).slice(0,2).map((rec,i) =>
+                    <button type="button" key={rec.id} data-focus-id={"recent-" + i} data-focus-scope="root"
+                      data-focus-row={3} data-focus-col={i+1} data-focus-up={"home-app-" + heroApp.id}
+                      onClick={() => launchAppById(rec.itemId)}><Play/> {rec.title}</button>)}
+                </>}
                 <span data-testid="home-health-pill" className="sound-indicator"><Speaker/>{muted ? "Muted" : volume + "%"}{telemetry.activeAudioSink && <span>{telemetry.activeAudioSink}</span>}</span>
               </div>
             </div>
@@ -1607,7 +1736,8 @@ export const App: React.FC = () => {
                       { provider: "YouTube TV", appId: "youtube", url: `https://www.youtube.com/tv#/results?search_query=${encodeURIComponent(searchQuery)}` },
                       { provider: "Netflix", appId: "netflix", url: `https://www.netflix.com/search?q=${encodeURIComponent(searchQuery)}` },
                       { provider: "Prime Video", appId: "primevideo", url: `https://www.primevideo.com/search/ref=atv_nb_sr?phrase=${encodeURIComponent(searchQuery)}` },
-                      { provider: "Web Search", appId: "browser", url: `https://duckduckgo.com/?q=${encodeURIComponent(searchQuery)}` }
+                      { provider: "Spotify", appId: "spotify", url: `https://open.spotify.com/search/${encodeURIComponent(searchQuery)}` },
+                      { provider: "Google Search", appId: "browser", url: `https://www.google.com/search?q=${encodeURIComponent(searchQuery)}` }
                     ]).map((ext: any, idx: number) => (
                       <button
                         key={ext.provider}
@@ -1669,11 +1799,16 @@ export const App: React.FC = () => {
               onChangeWallpaper={handleChangeWallpaper}
               onChangeScreensaverTimeout={handleChangeScreensaverTimeout}
               onPreviewScreensaver={handlePreviewScreensaver}
+              onFocusUpdate={() => {
+                if (navRef.current.setFocus("ota-primary")) syncFocus("ota-primary");
+              }}
               onFocusCategory={(id) => {
                 const target = "settings-cat-" + id;
                 if (navRef.current.setFocus(target)) syncFocus(target);
               }}
               onChangeVolume={handleSetVolume}
+              navigationSounds={navigationSounds}
+              onToggleSounds={toggleSounds}
               onToggleMute={handleToggleMute}
               onRefreshTelemetry={refreshTelemetry}
               onOpenPasswordKeyboard={(ssid, onSubmit) =>
@@ -1698,7 +1833,7 @@ export const App: React.FC = () => {
 
       {/* System-Wide Floating Volume HUD */}
       <VolumeOsd
-        visible={volHudVisible}
+        visible={volHudVisible && !standby}
         volume={volume}
         muted={muted}
         sinkName={volHudSink || telemetry.activeAudioSink}
@@ -1720,7 +1855,7 @@ export const App: React.FC = () => {
       {standby && <div data-testid="tv-standby" className="fixed inset-0 z-[9999] bg-black" />}
       {/* Quick Control Panel Drawer */}
       <GlobalNavOverlay
-        visible={overlayOpen}
+        visible={overlayOpen && !standby}
         volume={volume}
         muted={muted}
         audioSinkName={volHudSink || telemetry.activeAudioSink}

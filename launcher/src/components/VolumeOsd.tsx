@@ -25,7 +25,7 @@ export const VolumeOsd: React.FC<VolumeOsdProps> = ({
     <div
       data-testid="system-volume-osd"
       aria-live="polite"
-      className={`fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`fixed top-20 left-1/2 -translate-x-1/2 z-[2147483647] pointer-events-none transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         visible
           ? "opacity-100 translate-y-0 scale-100"
           : "opacity-0 -translate-y-4 scale-95"

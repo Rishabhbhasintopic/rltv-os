@@ -34,6 +34,20 @@ logger = logging.getLogger("rltv-input")
 DEFAULT_KEYMAP_PATH = Path("/etc/rltv/keymap.json")
 FALLBACK_KEYMAP_PATH = Path(__file__).resolve().parent.parent / "configuration" / "keymap.json"
 
+# Only these keys belong to the input service. Resolve names to kernel codes
+# once. The reverse lookup for 113 can be ('KEY_MIN_INTERESTING', 'KEY_MUTE').
+SYSTEM_KEYS = (
+    "KEY_VOLUMEUP", "KEY_VOLUMEDOWN", "KEY_MUTE",
+    "KEY_HOMEPAGE", "KEY_HOME", "KEY_F1",
+    "KEY_POWER", "KEY_POWER2", "KEY_SLEEP",
+    "KEY_SUSPEND", "KEY_WAKEUP", "KEY_TV",
+)
+
+
+def system_keycodes(codes) -> Dict[int, str]:
+    return {getattr(codes, name): name for name in SYSTEM_KEYS if hasattr(codes, name)}
+
+
 DEFAULT_MAPPINGS: Dict[str, str] = {
     "KEY_UP": "UP",
     "KEY_DOWN": "DOWN",
@@ -277,6 +291,7 @@ def main() -> None:
     logger.info("RL TV OS Remote Control Manager active. Monitoring evdev devices...")
     if HAS_EVDEV:
         import select
+        keys = system_keycodes(ecodes)
         monitored: Dict[str, object] = {}
         last_scan = 0.0
         while True:
@@ -312,15 +327,8 @@ def main() -> None:
                     for ev in dev.read():
                         if ev.type != ecodes.EV_KEY:
                             continue
-                        key_name = ecodes.KEY.get(ev.code, "")
-                        if isinstance(key_name, list):
-                            key_name = key_name[0]
-                        if not isinstance(key_name, str) or key_name not in (
-                            "KEY_VOLUMEUP", "KEY_VOLUMEDOWN", "KEY_MUTE",
-                            "KEY_HOMEPAGE", "KEY_HOME", "KEY_F1",
-                            "KEY_POWER", "KEY_POWER2", "KEY_SLEEP",
-                            "KEY_SUSPEND", "KEY_WAKEUP", "KEY_TV",
-                        ):
+                        key_name = keys.get(ev.code)
+                        if key_name is None:
                             continue
                         payload = mgr.process_key_event(key_name, ev.value, dev.name, ev.code)
                         if payload:

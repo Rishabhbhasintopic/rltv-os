@@ -32,6 +32,7 @@ export type ScreensaverMode =
   | "scenic";
 
 export interface HomeConfig {
+  appOrder: string[];
   sectionOrder: string[];
   hiddenSections: string[];
   defaultStartupApp: string;
@@ -47,6 +48,7 @@ export interface HomeConfig {
 }
 
 export const DEFAULT_HOME_CONFIG: HomeConfig = {
+  appOrder: [],
   sectionOrder: ["hero", "pinned", "recent", "continue_watching", "websites", "quick_bar"],
   hiddenSections: [],
   defaultStartupApp: "launcher",
@@ -225,7 +227,7 @@ export interface PerformanceSnapshot {
 export const v11Bridge = {
   getHomeConfig: () =>
     reqJson<{ ok: boolean; config: HomeConfig }>("/api/home/config", undefined, {
-      ok: true,
+      ok: false,
       config: DEFAULT_HOME_CONFIG
     }),
   saveHomeConfig: (patch: Partial<HomeConfig>) =>

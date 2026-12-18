@@ -276,12 +276,20 @@ class WatchlistAndSearchService:
                     "url": f"https://www.primevideo.com/search?phrase={enc}",
                 },
                 {
+                    "id": "ext:spotify",
+                    "kind": "external_search",
+                    "provider": "Spotify",
+                    "appId": "spotify",
+                    "title": f'Search Spotify for "{q}"',
+                    "url": f"https://open.spotify.com/search/{urllib.parse.quote(q, safe='')}",
+                },
+                {
                     "id": "ext:web",
                     "kind": "external_search",
-                    "provider": "Web Search",
+                    "provider": "Google Search",
                     "appId": "browser",
                     "title": f"Search Web for \"{q}\"",
-                    "url": f"https://duckduckgo.com/?q={enc}",
+                    "url": f"https://www.google.com/search?q={enc}",
                 },
             ]
 

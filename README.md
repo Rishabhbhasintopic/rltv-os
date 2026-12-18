@@ -1,14 +1,14 @@
-# RLTV OS · 1.5 Stable
+# RLTV OS · 1.6 Stable
 
-RLTV OS turns a 64-bit Intel or AMD PC into a TV system. Connect the PC to a display over HDMI and use a remote to move between streaming apps, local media and settings. The system runs Debian 13, a React launcher, Chromium web apps and native Kodi.
+RLTV OS turns a 64-bit Intel or AMD PC into a TV system. Connect the PC to a display over HDMI and use a remote to move between streaming apps, local media and settings. The system runs Debian 13, a React launcher, Chromium web apps and native Kodi and Jellyfin clients.
 
-**[Download RLTV OS 1.5 Stable](https://github.com/Rishabhbhasintopic/rltv-os/releases/tag/v1.5.0)** · [Installer R2 ISO](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.5.0/RL-TV-OS-1.5.0-r2-amd64.iso) · [USB and Proxmox guide](docs/INSTALL.md) · [Release and recovery](docs/RELEASE-1.5.md)
+**[Download RLTV OS 1.6 Stable](https://github.com/Rishabhbhasintopic/rltv-os/releases/tag/v1.6.0)** · [the 1.6 installer ISO](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.6.0/RL-TV-OS-1.6.0-amd64.iso) · [USB and Proxmox guide](docs/INSTALL.md) · [Release and recovery](docs/RELEASE-1.6.md)
 
-Already running 1.1.2 or later? Open **Settings → Software Updates**, select **Stable** and check for **1.5.0**. Beta 3 testers can use the same steps. The signed update keeps profiles and settings. Use **Restore** with your recovery snapshot to go back.
+Running 1.5.0 or a 1.5.1 beta? Choose **Settings → Software Updates → Stable** and check for **1.6.0**. Install the signed update and restart. **Restore** lets you return to your previous snapshot.
 
-For a new installation, use Installer R2 and try the live USB session first. On the disk confirmation screen, press Right or Down to select Install, then Enter or OK. The Y shortcut is disabled. **Back up the target disk before installing. The installer can erase it.** The ISO excludes Widevine, so some services with protected content may be unavailable.
+For a new installation, use the 1.6 installer and try the live USB session first. On the disk confirmation screen, press Right or Down to select Install, then Enter or OK. The Y shortcut is disabled. **Back up the target disk before installing. The installer can erase it.** The ISO excludes Widevine, so some services with protected content may be unavailable.
 
-This open-source snapshot covers version `1.5.0`, including the redesigned Settings and Quick controls, customizable screensaver and the fix for slow display probes.
+Version 1.6 adds Screen Mirroring, native Jellyfin playback, Home app ordering, fullscreen controls, improved remote navigation, optional menu sounds, a new pointer, Google Search and release notes in Settings.
 
 ## See RLTV OS in 30 seconds
 
@@ -29,7 +29,7 @@ Which remote or mini PC would you like us to test next? Tell us in the video com
 
 The [OTA client](system/ota/rltv_ota_engine.py) checks the release manifest, verifies the signature against a [public key](system/configuration/ota-signing.pub) and checks the downloaded package. The [apply helper](system/scripts/rltv-ota-apply) manages installation and rollback. The [update server](ota-server) and [recovery tests](scripts/verify-beta-ota.py) are included.
 
-The released amd64 OTA archive has SHA-256 `276e45bc3f948c60e5179ec4db43cd78c961a295596d892d67311ea107d76b67`. You can compare both release files with the [published checksums](docs/RELEASE-1.5.md#sha-256).
+The released amd64 OTA archive has SHA-256 `d55382dafb19d752124861f0c4bf8fa025c019028eba96d33eb2e3becb8041a9`. You can compare both release files with the [published checksums](docs/RELEASE-1.6.md#sha-256).
 
 ## Run the launcher locally
 
@@ -50,7 +50,7 @@ npm run build
 NODE_OPTIONS=--no-experimental-webstorage npm test
 ```
 
-The Web Storage flag lets Vitest use jsdom storage on newer Node versions. The production build and all 25 launcher tests passed with Node 26.0.0.
+The Web Storage flag lets Vitest use jsdom storage on newer Node versions.
 
 ## What the snapshot includes
 
@@ -58,9 +58,9 @@ The [installer](installer), [build scripts](scripts), [system services](system/s
 
 This snapshot omits private development history, lab configuration, deployment state, signing secrets, old website builds and test screenshots. It replaces machine-specific paths and network addresses with portable defaults. The development QEMU and Compose examples bind to localhost.
 
-Running `python3 scripts/build-beta-ota.py` from the repository root after the launcher build produces the 1.5.0 package. The archive built from this public snapshot matched the official OTA byte for byte. Only the release server signs the manifest.
+On Debian 13 amd64, build the launcher and prepare the runtime with `python3 scripts/prepare-jellyfin.py`, `python3 scripts/prepare-overlay.py` and `python3 scripts/prepare-mirror.py`. Then run `python3 scripts/build-beta-ota.py` for the unsigned 1.6.0 package. Only the release server signs the manifest.
 
-The [ISO build script](scripts/build-stable-iso.sh) requires a Linux build host, root, the checksum-pinned 1.3.0 installer as a Debian base, the launcher build and the OTA archive. ISO creation embeds timestamps. Use the published SHA-256 to verify the distributed image.
+The [ISO build script](scripts/build-stable-iso.sh) requires a Linux build host, root, the checksum-pinned 1.5.0-r2 installer as a Debian base, the launcher build and the OTA archive. ISO creation embeds timestamps. Use the published SHA-256 to verify the distributed image.
 
 ## License
 

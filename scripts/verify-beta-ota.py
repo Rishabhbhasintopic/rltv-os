@@ -27,7 +27,7 @@ def inventory(root):
 
 def run(base: Path, previous: str, tmp: Path):
     version = (ROOT / "system/configuration/version").read_text().strip()
-    channel = "beta" if "-beta." in version else "stable"
+    channel = "beta" if "-beta" in version else "stable"
     package = ROOT / f"dist/{version}/rltv-os-{version}-amd64.tar.gz"
     data, tv = tmp / "server", tmp / "tv"
     state = tv / "var/lib/rltv/ota"
@@ -39,12 +39,16 @@ def run(base: Path, previous: str, tmp: Path):
     version_file = tv / "etc/rltv/version"
     version_file.parent.mkdir(exist_ok=True, parents=True)
     version_file.write_text(previous + "\n")
-    for rel in ("home/rltv/.config/profile", "etc/rltv/ota.conf", "var/lib/rltv/preferences"):
+    for rel in ("home/rltv/.config/profile", "etc/rltv/ota.conf", "var/lib/rltv/preferences",
+                "home/rltv/.local/share/rltv/jellyfin/session.json",
+                "home/rltv/.local/share/rltv/jellyfin-desktop/.config/preferences"):
         sentinel = tv / rel
         sentinel.parent.mkdir(exist_ok=True, parents=True)
         sentinel.write_text("preserve locally")
     # Include remnants of a developer image as well as the previous OTA.
-    for name in ("usr/local/bin/rltv-waydroid-session-keeper", "opt/rltv/system/install_waydroid.sh"):
+    for name in ("usr/local/bin/rltv-waydroid-session-keeper", "opt/rltv/system/install_waydroid.sh",
+                 "opt/rltv/system/app-adapter/rltv_jellyfin_client.py",
+                 "opt/rltv/system/app-adapter/jellyfin_connect.html"):
         legacy = tv / name
         legacy.parent.mkdir(exist_ok=True, parents=True)
         legacy.write_text("# obsolete helper")
@@ -70,6 +74,29 @@ def run(base: Path, previous: str, tmp: Path):
     subprocess.run(apply + ["--package", str(package)], check=True, env=env)
     assert version_file.read_text().strip() == version
     assert (tv / "opt/rltv/launcher/dist/index.html").read_bytes() == (ROOT / "launcher/dist/index.html").read_bytes()
+    assert (tv / "etc/chromium/policies/recommended/rltv-browser.json").read_bytes() == (
+        ROOT / "system/configuration/rltv-browser.json").read_bytes()
+    player = tv / "opt/rltv/system/jellyfin/player"
+    mirror = tv / "opt/rltv/system/mirror"
+    assert os.access(mirror / "runtime/uxplay", os.X_OK)
+    assert (mirror / "runtime/uxplay").read_bytes() == (ROOT / "dist/mirror-runtime/uxplay").read_bytes()
+    assert (mirror / "receiver.py").read_bytes() == (ROOT / "system/mirror/receiver.py").read_bytes()
+    assert (mirror / "runtime/source/mirror.lock").read_bytes() == (ROOT / "scripts/mirror.lock").read_bytes()
+    assert (tv / "opt/rltv/launcher/dist/icons-mirror.svg").is_file()
+    display = tv / "opt/rltv/system/wayland"
+    assert os.access(display / "rltv-cage", os.X_OK)
+    assert (display / "rltv-cage").read_bytes() == (ROOT / "dist/rltv-cage").read_bytes()
+    assert (display / "overlay.py").read_bytes() == (ROOT / "system/wayland/overlay.py").read_bytes()
+    assert (display / "cage-LICENSE").is_file()
+    assert (tv / "opt/rltv/system/wayland/rltv-session.sh").read_bytes() == (
+        ROOT / "system/wayland/rltv-session.sh").read_bytes()
+    for lib in ("dri/iHD_drv_video.so", "dri/i965_drv_video.so", "libigdgmm.so.12"):
+        assert (player / "lib/x86_64-linux-gnu" / lib).is_file()
+    assert (player.parent / "prepare-video.lua").read_bytes() == (ROOT / "system/jellyfin/prepare-video.lua").read_bytes()
+    assert os.access(player / "bin/jellyfinmediaplayer", os.X_OK)
+    assert os.access(player / "lib/x86_64-linux-gnu/qt5/libexec/QtWebEngineProcess", os.X_OK)
+    assert (player / "bin/web-client/extension/nativeshell.js").read_bytes().endswith(
+        (ROOT / "system/jellyfin/keyboard.js").read_bytes())
     migration = runpy.run_path(str(tv / "opt/rltv/system/ota/retire_legacy.py"))
     migration["migrate"](tv)
     migration["migrate"](tv)  # repeat boots must be harmless

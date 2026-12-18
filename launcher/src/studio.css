@@ -112,7 +112,8 @@
 @keyframes appear {from{opacity:0}to{opacity:1}}
 
 /* Single screen layout with a predictable remote grid. */
-.controls-shade {position:fixed;inset:0;z-index:50;display:flex;justify-content:flex-end;padding:2.1rem 3rem;background:linear-gradient(90deg,#02091736,#020918db)}
+.controls-shade {position:fixed;inset:0;z-index:2147483646;display:flex;justify-content:flex-end;padding:2.1rem 3rem;background:linear-gradient(90deg,#02091736,#020918db)}
+[data-testid=rltv-root]:has(.controls-shade) [data-testid=system-volume-osd] {left:calc(50% - 20rem)}
 .quick-panel {
   align-self:center;width:37.5rem;max-width:94vw;max-height:100%;overflow-y:auto;
   display:flex;flex-direction:column;gap:.88rem;padding:1.6rem 1.9rem;

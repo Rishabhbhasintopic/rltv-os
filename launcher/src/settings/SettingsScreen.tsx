@@ -44,6 +44,7 @@ import {
   WeatherInfo,
   v11Bridge
 } from "../services/v11Bridge";
+import { SoftwareUpdates } from "./SoftwareUpdates";
 import { AmbientStudio, Modes } from "./AmbientStudio";
 import { V11SettingsPanels } from "./V11SettingsPanels";
 import {
@@ -65,7 +66,6 @@ import {
   AuthDiagnosticsReport,
   RemoteAccessStatus,
   OTAStatusReport,
-  OTAChannel,
   systemBridge
 } from "../services/systemBridge";
 import { RemoteKeyEventLog } from "../navigation/NavigationEngine";
@@ -96,6 +96,7 @@ interface SettingsScreenProps {
   telemetry: SystemTelemetry;
   weather?: WeatherInfo | null;
   previewVisible: boolean;
+  onFocusUpdate?: () => void;
   onFocusCategory: (id: SettingsCategory) => void;
   overscanPx: number;
   volume: number;
@@ -130,6 +131,8 @@ interface SettingsScreenProps {
   onChangeScreensaverTimeout: (seconds: number) => void;
   onPreviewScreensaver: () => void;
   onChangeVolume: (vol: number) => void;
+  navigationSounds: boolean;
+  onToggleSounds: () => void;
   onToggleMute: () => void;
   onRefreshTelemetry: () => void;
   onOpenPasswordKeyboard: (ssid: string, onSubmit: (password: string) => void) => void;
@@ -178,6 +181,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   weather,
   previewVisible,
   onFocusCategory,
+  onFocusUpdate,
   overscanPx,
   volume,
   muted,
@@ -208,6 +212,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onPreviewScreensaver,
   onChangeVolume,
   onToggleMute,
+  navigationSounds,
+  onToggleSounds,
   onRefreshTelemetry,
   onOpenPasswordKeyboard,
   homeConfig = DEFAULT_HOME_CONFIG,
@@ -238,9 +244,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [loadingRemoteAccess, setLoadingRemoteAccess] = useState<boolean>(false);
   const [remoteAccessMsg, setRemoteAccessMsg] = useState<string>("");
   const [otaStatus, setOtaStatus] = useState<OTAStatusReport | null>(null);
-  const [otaBusy, setOtaBusy] = useState<boolean>(false);
-  const [otaMsg, setOtaMsg] = useState<string>("");
-  const [showReleaseNotes, setShowReleaseNotes] = useState<boolean>(false);
   const [authReport, setAuthReport] = useState<AuthDiagnosticsReport | null>(null);
   const [loadingAuth, setLoadingAuth] = useState<boolean>(false);
   const [authActionMsg, setAuthActionMsg] = useState<string>("");
@@ -384,103 +387,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     if (st) setOtaStatus(st);
   }, []);
 
-  const [confirmRestore, setConfirmRestore] = useState("");
-  const previousVersion = otaStatus?.rollbackVersions?.[0];
-  useEffect(() => {
-    if (!confirmRestore) return;
-    const timeout = setTimeout(() => setConfirmRestore(""), 12000);
-    const cancel = (ev: KeyboardEvent) => {
-      if (ev.key !== "Enter") setConfirmRestore("");
-    };
-    window.addEventListener("keydown", cancel, true);
-    return () => {
-      clearTimeout(timeout);
-      window.removeEventListener("keydown", cancel, true);
-    };
-  }, [confirmRestore]);
-  useEffect(() => setConfirmRestore(""), [category, systemSubTab, previousVersion]);
-  const restoreButton = previousVersion && (
-    <button type="button" data-testid="ota-btn-restore" data-focus-id="ota-btn-restore"
-      data-focus-scope="root" data-focus-row={6} data-focus-col={6}
-      disabled={otaBusy || otaStatus?.status === "restart_required"}
-      className="flex items-center gap-2 px-4 py-2.5 rounded-full border bg-amber-100 text-amber-950 font-bold disabled:opacity-50"
-      onClick={async () => {
-        if (confirmRestore !== previousVersion) {
-          setConfirmRestore(previousVersion);
-          return;
-        }
-        setConfirmRestore("");
-        setOtaBusy(true);
-        setOtaMsg("Restoring the previous installation…");
-        const result = await systemBridge.rollbackOta(previousVersion);
-        if (result.ota) setOtaStatus(result.ota);
-        else await refreshOtaStatus();
-        setOtaMsg(result.ok ? "Restored v" + previousVersion + ". Restart the TV to finish." :
-          result.message || "Restore failed. Check the update history.");
-        setOtaBusy(false);
-      }}>
-      <RotateCcw className="w-4 h-4"/>
-      {confirmRestore === previousVersion ? "Press OK again to restore v" : "Restore v"}{previousVersion}
-    </button>
-  );
-
-  const handleOtaCheck = useCallback(async () => {
-    setOtaBusy(true);
-    setOtaMsg("Checking https://rltvota.rishabhslab.in for updates...");
-    const res = await systemBridge.checkOtaUpdates();
-    if (res.ota) setOtaStatus(res.ota);
-    else await refreshOtaStatus();
-    setOtaMsg(res.message || (res.ok ? "Check completed." : "Update check failed."));
-    setOtaBusy(false);
-  }, [refreshOtaStatus]);
-
-  const handleOtaDownload = useCallback(async () => {
-    setOtaBusy(true);
-    setOtaMsg("Downloading and verifying signed update package...");
-    const res = await systemBridge.downloadOtaUpdate();
-    if (res.ota) setOtaStatus(res.ota);
-    else await refreshOtaStatus();
-    setOtaMsg(res.message || (res.ok ? "Update downloaded and verified." : "Download interrupted."));
-    setOtaBusy(false);
-  }, [refreshOtaStatus]);
-
-  const handleOtaInstall = useCallback(async () => {
-    setOtaBusy(true);
-    setOtaMsg("Staging and installing verified update...");
-    const res = await systemBridge.installOtaUpdate();
-    if (res.ota) setOtaStatus(res.ota);
-    else await refreshOtaStatus();
-    setOtaMsg(res.message || (res.ok ? "Update installed." : "Installation failed."));
-    setOtaBusy(false);
-  }, [refreshOtaStatus]);
-
-  const handleOtaConfigChange = useCallback(
-    async (payload: { channel?: OTAChannel; autoCheck?: boolean }) => {
-      if (otaBusy) return;
-      const res = await systemBridge.updateOtaConfig(payload);
-      if (!res.ok) {
-        setOtaMsg(res.message || "Could not save update preferences.");
-        return;
-      }
-      if (res.ota) setOtaStatus(res.ota);
-      else await refreshOtaStatus();
-      if (payload.channel) {
-        setOtaMsg(`Update channel set to ${payload.channel.toUpperCase()}.`);
-      } else if (payload.autoCheck !== undefined) {
-        setOtaMsg(`Automatic update checking ${payload.autoCheck ? "enabled" : "disabled"}.`);
-      }
-    },
-    [refreshOtaStatus, otaBusy]
-  );
-
   useEffect(() => {
     if (category === "system" && systemSubTab === "authentication") {
       runAuthDiagnostics();
     } else if (category === "system" && systemSubTab === "remote_access") {
       refreshRemoteAccess();
-    } else if (category === "updates" || (category === "system" && systemSubTab === "updates")) {
-      refreshOtaStatus();
-    } else if (category === "system") {
+    } else if (category === "system" && systemSubTab === "overview") {
       refreshOtaStatus();
     } else if (category === "remote") {
       v11Bridge.getRemoteDevices().then((r) => {
@@ -491,15 +403,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       });
     }
   }, [category, systemSubTab, runAuthDiagnostics, refreshRemoteAccess, refreshOtaStatus]);
-
-  useEffect(() => {
-    if (category !== "updates" && (category !== "system" || systemSubTab !== "updates")) return;
-    if (!otaBusy && otaStatus && !["downloading", "verifying", "installing"].includes(otaStatus.status)) return;
-    const timer = setInterval(() => {
-      refreshOtaStatus();
-    }, 1500);
-    return () => clearInterval(timer);
-  }, [category, systemSubTab, otaBusy, otaStatus, refreshOtaStatus]);
 
   useEffect(() => {
     onCaptureModeChange(capturingKey);
@@ -1309,6 +1212,24 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </button>
             </div>
 
+            <button
+              type="button" role="switch" aria-label="Navigation sounds"
+              aria-checked={navigationSounds} onClick={onToggleSounds}
+              data-testid="audio-navigation-sounds" data-focus-id="audio-navigation-sounds"
+              data-focus-scope="root" data-focus-row={2} data-focus-col={1}
+              className={`w-full flex items-center gap-4 px-5 py-4 rounded-2xl border text-left tv-spring ${tileBg}`}
+            >
+              <Volume2 className="w-5 h-5" />
+              <span className="flex-1">
+                <span className="block font-semibold">Navigation sounds</span>
+                <span className={`block text-xs mt-1 ${subCls}`}>Play soft tones when moving and selecting in TV menus.</span>
+              </span>
+              <span className="text-sm font-semibold">{navigationSounds ? "On" : "Off"}</span>
+              <span aria-hidden className={`flex w-12 h-7 p-1 rounded-full ${navigationSounds ? "bg-orange-400 justify-end" : "bg-zinc-500"}`}>
+                <span className="w-5 h-5 rounded-full bg-white shadow" />
+              </span>
+            </button>
+
             {/* Audio Output Source Switcher */}
             <div className="pt-2 space-y-3">
               <div className="flex items-center justify-between">
@@ -1325,7 +1246,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   data-testid="audio-sinks-refresh"
                   data-focus-id="audio-sinks-refresh"
                   data-focus-scope="root"
-                  data-focus-row={2}
+                  data-focus-row={3}
                   data-focus-col={1}
                   onClick={refreshAudioSinks}
                   className={`px-3.5 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 tv-spring ${tileBg}`}
@@ -2109,444 +2030,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </div>
             )}
 
-            {systemSubTab === "updates" && (
-              <div data-testid="settings-panel-ota" className="space-y-5 animate-view-fade">
-                {/* Status Banner */}
-                <div className={`p-4 rounded-2xl border flex items-center justify-between gap-4 ${tileBg}`}>
-                  <div>
-                    <div className={`text-xs ${subCls}`}>Update State</div>
-                    <div data-testid="ota-status-label" className="text-base font-bold mt-0.5">
-                      {otaStatus?.status === "up_to_date" && "System is up to date"}
-                      {otaStatus?.status === "update_available" && `Update available: v${otaStatus.latestVersion}`}
-                      {otaStatus?.status === "downloading" && `Downloading v${otaStatus.latestVersion} (${otaStatus.downloadProgress}%)`}
-                      {otaStatus?.status === "verifying" && "Verifying package (SHA-256 & Ed25519)..."}
-                      {otaStatus?.status === "installing" && `Installing update (${otaStatus.installProgress}%)...`}
-                      {otaStatus?.status === "restart_required" && "Restart required to complete update"}
-                      {otaStatus?.status === "failed" && "Update failed"}
-                      {(!otaStatus || otaStatus.status === "idle") && "Ready to check for updates"}
-                    </div>
-                    <div className={`text-xs mt-1 ${subCls}`}>
-                      Server: <span className="font-mono">{otaStatus?.serverUrl || "https://rltvota.rishabhslab.in"}</span> •{" "}
-                      <span className={otaStatus?.serverStatus === "online" ? "text-emerald-600 dark:text-emerald-400 font-semibold" : ""}>
-                        {otaStatus?.serverStatus === "online" ? "Online" : otaStatus?.serverStatus === "offline" ? "Offline" : "Not checked"}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="text-right text-xs">
-                    <div className={subCls}>Installed Version</div>
-                    <div className="font-mono text-sm font-bold">v{otaStatus?.currentVersion || "–"}</div>
-                    <div className={`${subCls} mt-0.5`}>
-                      Latest: {otaStatus?.latestVersion ? `v${otaStatus.latestVersion}` : "—"}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Primary Controls (Row 6) */}
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    disabled={otaBusy} data-testid="ota-btn-check"
-                    data-focus-id="ota-btn-check"
-                    data-focus-scope="root"
-                    data-focus-row={6}
-                    data-focus-col={1}
-                    onClick={handleOtaCheck}
-                    className={`px-4 py-2.5 rounded-full text-xs font-semibold flex items-center gap-1.5 tv-spring ${activePill}`}
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${otaBusy ? "animate-spin" : ""}`} />
-                    <span>Check for Updates</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={otaBusy} data-testid="ota-btn-download"
-                    data-focus-id="ota-btn-download"
-                    data-focus-scope="root"
-                    data-focus-row={6}
-                    data-focus-col={2}
-                    onClick={handleOtaDownload}
-                    className={`px-4 py-2.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 tv-spring ${tileBg}`}
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{otaStatus?.downloaded ? "Verified" : "Download Update"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={otaBusy} data-testid="ota-btn-install"
-                    data-focus-id="ota-btn-install"
-                    data-focus-scope="root"
-                    data-focus-row={6}
-                    data-focus-col={3}
-                    onClick={handleOtaInstall}
-                    className={`px-4 py-2.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 tv-spring ${tileBg}`}
-                  >
-                    <Wrench className="w-3.5 h-3.5" />
-                    <span>Install Update</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={otaBusy} data-testid="ota-btn-restart"
-                    data-focus-id="ota-btn-restart"
-                    data-focus-scope="root"
-                    data-focus-row={6}
-                    data-focus-col={4}
-                    onClick={() => systemBridge.powerAction("reboot")}
-                    className={`px-4 py-2.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 tv-spring ${
-                      otaStatus?.status === "restart_required" ? activePill + " border-transparent" : tileBg
-                    }`}
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Restart TV</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="ota-btn-notes"
-                    data-focus-id="ota-btn-notes"
-                    data-focus-scope="root"
-                    data-focus-row={6}
-                    data-focus-col={5}
-                    onClick={() => setShowReleaseNotes((v) => !v)}
-                    className={`px-4 py-2.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 tv-spring ${tileBg}`}
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>View Release Notes</span>
-                  </button>
-                  {restoreButton}
-                </div>
-
-                {/* Channel & Auto-Check Controls (Row 7) */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className={`text-xs font-semibold ${subCls}`}>Channel:</span>
-                    {(["stable", "beta", "development"] as OTAChannel[]).map((ch, idx) => (
-                      <button
-                        key={ch}
-                        type="button"
-                        data-testid={`ota-channel-${ch}`}
-                        data-focus-id={`ota-channel-${ch}`}
-                        data-focus-scope="root"
-                        data-focus-row={7}
-                        data-focus-col={idx + 1}
-                        onClick={() => handleOtaConfigChange({ channel: ch })}
-                        className={`px-3.5 py-1.5 rounded-full border text-xs font-semibold capitalize tv-spring ${
-                          (otaStatus?.channel || "stable") === ch ? activePill + " border-transparent" : tileBg
-                        }`}
-                      >
-                        {ch}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="ota-btn-autocheck"
-                    data-focus-id="ota-btn-autocheck"
-                    data-focus-scope="root"
-                    data-focus-row={7}
-                    data-focus-col={4}
-                    onClick={() => handleOtaConfigChange({ autoCheck: !(otaStatus?.autoCheck ?? true) })}
-                    className={`px-3.5 py-1.5 rounded-full border text-xs font-semibold tv-spring ${
-                      (otaStatus?.autoCheck ?? true) ? activePill + " border-transparent" : tileBg
-                    }`}
-                  >
-                    Auto-Check: {(otaStatus?.autoCheck ?? true) ? "ON" : "OFF"}
-                  </button>
-                </div>
-
-                {(otaMsg || otaStatus?.lastError) && (
-                  <div className={`px-4 py-2.5 rounded-2xl text-xs font-medium ${otaStatus?.lastError ? "bg-rose-500/15 text-rose-500 border border-rose-500/30" : activePill}`}>
-                    {otaStatus?.lastError || otaMsg}
-                  </div>
-                )}
-
-                {/* Live Download & Install Progress Bars */}
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className={`p-3.5 rounded-2xl border ${tileBg}`}>
-                    <div className="flex justify-between font-semibold mb-1.5">
-                      <span>Download Progress</span>
-                      <span>{otaStatus?.downloadProgress ?? 0}%</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-zinc-300/40 overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-500 transition-all duration-300"
-                        style={{ width: `${otaStatus?.downloadProgress ?? 0}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div className={`p-3.5 rounded-2xl border ${tileBg}`}>
-                    <div className="flex justify-between font-semibold mb-1.5">
-                      <span>Installation Progress</span>
-                      <span>{otaStatus?.installProgress ?? 0}%</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-zinc-300/40 overflow-hidden">
-                      <div
-                        className="h-full bg-indigo-500 transition-all duration-300"
-                        style={{ width: `${otaStatus?.installProgress ?? 0}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Release Notes */}
-                {showReleaseNotes && (
-                  <div data-testid="ota-release-notes-box" className={`p-4 rounded-2xl border space-y-1.5 ${tileBg}`}>
-                    <div className="text-xs font-bold">
-                      {otaStatus?.releaseName || "Release Notes"}{" "}
-                      {otaStatus?.releaseDate ? `(${otaStatus.releaseDate})` : ""}
-                    </div>
-                    <div className={`text-xs whitespace-pre-wrap ${subCls}`}>
-                      {otaStatus?.releaseNotes || "No release notes available for the current channel yet."}
-                    </div>
-                  </div>
-                )}
-
-                {/* Metadata & Update History */}
-                <div className={`p-4 rounded-2xl border space-y-2 ${tileBg}`}>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold">Update History</span>
-                    <span className={subCls}>
-                      Last check: {otaStatus?.lastCheckedAt || "Never"}
-                    </span>
-                  </div>
-                  {otaStatus?.history && otaStatus.history.length > 0 ? (
-                    <div className="space-y-1.5 max-h-36 overflow-y-auto text-xs">
-                      {otaStatus.history.map((h, i) => (
-                        <div key={`${h.timestamp}-${i}`} className="flex items-center justify-between gap-2 py-1 border-t border-zinc-400/15">
-                          <span className="truncate font-medium">
-                            {h.action}: {h.fromVersion ? `v${h.fromVersion} -> ` : ""}v{h.toVersion || "?"} ({h.channel})
-                          </span>
-                          <span className={`font-mono text-[11px] shrink-0 ${subCls}`}>{h.timestamp}</span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className={`text-xs ${subCls}`}>No OTA updates applied yet.</div>
-                  )}
-                </div>
-              </div>
-            )}
+            {systemSubTab === "updates" && <SoftwareUpdates focusPrimary={onFocusUpdate}/>}
           </div>
         )}
 
         {category === "updates" && (
-          <div data-testid="settings-panel-updates" className="space-y-6 animate-view-fade">
-            <div>
-              <h2 className={`text-2xl font-bold ${titleCls}`}>Software Updates</h2>
-              <p className={`text-sm mt-1 ${subCls}`}>
-                Choose a channel and check for a signed update.
-              </p>
-            </div>
-            <div data-testid="settings-panel-ota" className="space-y-5 animate-view-fade">
-                {/* Status Banner */}
-                <div className={`p-4 rounded-2xl border flex items-center justify-between gap-4 ${tileBg}`}>
-                  <div>
-                    <div className={`text-xs ${subCls}`}>Update State</div>
-                    <div data-testid="ota-status-label" className="text-base font-bold mt-0.5">
-                      {otaStatus?.status === "up_to_date" && "System is up to date"}
-                      {otaStatus?.status === "update_available" && `Update available: v${otaStatus.latestVersion}`}
-                      {otaStatus?.status === "downloading" && `Downloading v${otaStatus.latestVersion} (${otaStatus.downloadProgress}%)`}
-                      {otaStatus?.status === "verifying" && "Verifying package (SHA-256 & Ed25519)..."}
-                      {otaStatus?.status === "installing" && `Installing update (${otaStatus.installProgress}%)...`}
-                      {otaStatus?.status === "restart_required" && "Restart required to complete update"}
-                      {otaStatus?.status === "failed" && "Update failed"}
-                      {(!otaStatus || otaStatus.status === "idle") && "Ready to check for updates"}
-                    </div>
-                    <div className={`text-xs mt-1 ${subCls}`}>
-                      Server: <span className="font-mono">{otaStatus?.serverUrl || "https://rltvota.rishabhslab.in"}</span> •{" "}
-                      <span className={otaStatus?.serverStatus === "online" ? "text-emerald-600 dark:text-emerald-400 font-semibold" : ""}>
-                        {otaStatus?.serverStatus === "online" ? "Online" : otaStatus?.serverStatus === "offline" ? "Offline" : "Not checked"}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="text-right text-xs">
-                    <div className={subCls}>Installed Version</div>
-                    <div className="font-mono text-sm font-bold">v{otaStatus?.currentVersion || "–"}</div>
-                    <div className={`${subCls} mt-0.5`}>
-                      Latest: {otaStatus?.latestVersion ? `v${otaStatus.latestVersion}` : "—"}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Primary Controls (Row 6) */}
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    disabled={otaBusy} data-testid="ota-btn-check"
-                    data-focus-id="ota-btn-check"
-                    data-focus-scope="root"
-                    data-focus-row={6}
-                    data-focus-col={1}
-                    onClick={handleOtaCheck}
-                    className={`px-4 py-2.5 rounded-full text-xs font-semibold flex items-center gap-1.5 tv-spring ${activePill}`}
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${otaBusy ? "animate-spin" : ""}`} />
-                    <span>Check for Updates</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={otaBusy} data-testid="ota-btn-download"
-                    data-focus-id="ota-btn-download"
-                    data-focus-scope="root"
-                    data-focus-row={6}
-                    data-focus-col={2}
-                    onClick={handleOtaDownload}
-                    className={`px-4 py-2.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 tv-spring ${tileBg}`}
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{otaStatus?.downloaded ? "Verified" : "Download Update"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={otaBusy} data-testid="ota-btn-install"
-                    data-focus-id="ota-btn-install"
-                    data-focus-scope="root"
-                    data-focus-row={6}
-                    data-focus-col={3}
-                    onClick={handleOtaInstall}
-                    className={`px-4 py-2.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 tv-spring ${tileBg}`}
-                  >
-                    <Wrench className="w-3.5 h-3.5" />
-                    <span>Install Update</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={otaBusy} data-testid="ota-btn-restart"
-                    data-focus-id="ota-btn-restart"
-                    data-focus-scope="root"
-                    data-focus-row={6}
-                    data-focus-col={4}
-                    onClick={() => systemBridge.powerAction("reboot")}
-                    className={`px-4 py-2.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 tv-spring ${
-                      otaStatus?.status === "restart_required" ? activePill + " border-transparent" : tileBg
-                    }`}
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Restart TV</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="ota-btn-notes"
-                    data-focus-id="ota-btn-notes"
-                    data-focus-scope="root"
-                    data-focus-row={6}
-                    data-focus-col={5}
-                    onClick={() => setShowReleaseNotes((v) => !v)}
-                    className={`px-4 py-2.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 tv-spring ${tileBg}`}
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>View Release Notes</span>
-                  </button>
-                  {restoreButton}
-                </div>
-
-                {/* Channel & Auto-Check Controls (Row 7) */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className={`text-xs font-semibold ${subCls}`}>Channel:</span>
-                    {(["stable", "beta", "development"] as OTAChannel[]).map((ch, idx) => (
-                      <button
-                        key={ch}
-                        type="button"
-                        data-testid={`ota-channel-${ch}`}
-                        data-focus-id={`ota-channel-${ch}`}
-                        data-focus-scope="root"
-                        data-focus-row={7}
-                        data-focus-col={idx + 1}
-                        onClick={() => handleOtaConfigChange({ channel: ch })}
-                        className={`px-3.5 py-1.5 rounded-full border text-xs font-semibold capitalize tv-spring ${
-                          (otaStatus?.channel || "stable") === ch ? activePill + " border-transparent" : tileBg
-                        }`}
-                      >
-                        {ch}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="ota-btn-autocheck"
-                    data-focus-id="ota-btn-autocheck"
-                    data-focus-scope="root"
-                    data-focus-row={7}
-                    data-focus-col={4}
-                    onClick={() => handleOtaConfigChange({ autoCheck: !(otaStatus?.autoCheck ?? true) })}
-                    className={`px-3.5 py-1.5 rounded-full border text-xs font-semibold tv-spring ${
-                      (otaStatus?.autoCheck ?? true) ? activePill + " border-transparent" : tileBg
-                    }`}
-                  >
-                    Auto-Check: {(otaStatus?.autoCheck ?? true) ? "ON" : "OFF"}
-                  </button>
-                </div>
-
-                {(otaMsg || otaStatus?.lastError) && (
-                  <div className={`px-4 py-2.5 rounded-2xl text-xs font-medium ${otaStatus?.lastError ? "bg-rose-500/15 text-rose-500 border border-rose-500/30" : activePill}`}>
-                    {otaStatus?.lastError || otaMsg}
-                  </div>
-                )}
-
-                {/* Live Download & Install Progress Bars */}
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className={`p-3.5 rounded-2xl border ${tileBg}`}>
-                    <div className="flex justify-between font-semibold mb-1.5">
-                      <span>Download Progress</span>
-                      <span>{otaStatus?.downloadProgress ?? 0}%</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-zinc-300/40 overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-500 transition-all duration-300"
-                        style={{ width: `${otaStatus?.downloadProgress ?? 0}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div className={`p-3.5 rounded-2xl border ${tileBg}`}>
-                    <div className="flex justify-between font-semibold mb-1.5">
-                      <span>Installation Progress</span>
-                      <span>{otaStatus?.installProgress ?? 0}%</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-zinc-300/40 overflow-hidden">
-                      <div
-                        className="h-full bg-indigo-500 transition-all duration-300"
-                        style={{ width: `${otaStatus?.installProgress ?? 0}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Release Notes */}
-                {showReleaseNotes && (
-                  <div data-testid="ota-release-notes-box" className={`p-4 rounded-2xl border space-y-1.5 ${tileBg}`}>
-                    <div className="text-xs font-bold">
-                      {otaStatus?.releaseName || "Release Notes"}{" "}
-                      {otaStatus?.releaseDate ? `(${otaStatus.releaseDate})` : ""}
-                    </div>
-                    <div className={`text-xs whitespace-pre-wrap ${subCls}`}>
-                      {otaStatus?.releaseNotes || "No release notes available for the current channel yet."}
-                    </div>
-                  </div>
-                )}
-
-                {/* Metadata & Update History */}
-                <div className={`p-4 rounded-2xl border space-y-2 ${tileBg}`}>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold">Update History</span>
-                    <span className={subCls}>
-                      Last check: {otaStatus?.lastCheckedAt || "Never"}
-                    </span>
-                  </div>
-                  {otaStatus?.history && otaStatus.history.length > 0 ? (
-                    <div className="space-y-1.5 max-h-36 overflow-y-auto text-xs">
-                      {otaStatus.history.map((h, i) => (
-                        <div key={`${h.timestamp}-${i}`} className="flex items-center justify-between gap-2 py-1 border-t border-zinc-400/15">
-                          <span className="truncate font-medium">
-                            {h.action}: {h.fromVersion ? `v${h.fromVersion} -> ` : ""}v{h.toVersion || "?"} ({h.channel})
-                          </span>
-                          <span className={`font-mono text-[11px] shrink-0 ${subCls}`}>{h.timestamp}</span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className={`text-xs ${subCls}`}>No OTA updates applied yet.</div>
-                  )}
-                </div>
-              </div>
-          </div>
+          <section data-testid="settings-panel-updates" className="animate-view-fade">
+            <SoftwareUpdates focusPrimary={onFocusUpdate}/>
+          </section>
         )}
 
         {(["applications", "streaming", "connectivity", "smarthome", "performance", "diagnostics"] as SettingsCategory[]).includes(category) && (

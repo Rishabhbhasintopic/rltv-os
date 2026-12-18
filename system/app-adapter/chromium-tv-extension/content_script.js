@@ -18,7 +18,6 @@
     return;
   }
 
-  let currentSpatialEl = null;
   let activeInputEl = null;
   let oskOpen = false;
   let forwardedSubmit = null;
@@ -30,12 +29,6 @@
 
   const style = document.createElement("style");
   style.textContent = `
-    .rltv-spatial-focus {
-      outline: max(3px, .28vw) solid #ffb06d !important;
-      outline-offset: 4px !important;
-      scroll-margin: 5vh 2vw !important;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55) !important;
-    }
     #rltv-sys-vol-hud {
       position: fixed !important;
       top: 72px !important;
@@ -146,6 +139,8 @@
   (document.body || document.documentElement).appendChild(volHud);
 
   function showSystemVolumeHud(vol, muted, sinkName, theme) {
+    const topLayer = document.fullscreenElement || document.body || document.documentElement;
+    if (volHud.parentNode !== topLayer) topLayer.appendChild(volHud);
     if (theme === "dark" || theme === "light") rltvTheme = theme;
     const pct = Math.max(0, Math.min(100, Math.round(Number(vol) || 0)));
     volHud.classList.toggle("rltv-hud-dark", rltvTheme === "dark");
@@ -203,6 +198,7 @@
   `;
   (document.body || document.documentElement).appendChild(osk);
 
+  let renderedMode = null;
   function renderOskKeys() {
     const container = document.getElementById("rltv-osk-rows");
     const preview = document.getElementById("rltv-osk-preview");
@@ -212,7 +208,17 @@
       const rawVal = activeInputEl ? (activeInputEl.value || "") : "";
       preview.textContent = isPw ? "•".repeat(rawVal.length) : rawVal;
     }
-    container.innerHTML = "";
+    if (renderedMode === oskMode) {
+      const next = container.children[oskRow]?.children[oskCol];
+      const prev = container.querySelector(".focused");
+      if (next !== prev) {
+        prev?.classList.remove("focused");
+        next?.classList.add("focused");
+      }
+      return;
+    }
+    renderedMode = oskMode;
+    container.replaceChildren();
     getOskRows().forEach((row, rIdx) => {
       const rowDiv = document.createElement("div");
       rowDiv.className = "rltv-osk-grid";
@@ -273,6 +279,25 @@
     else if (keyLabel === "SPACE") setNativeValue(activeInputEl, cur + " ");
     else if (keyLabel === "ENTER") {
       hideOsk();
+      // The TV keyboard cannot type into Chromium's native address bar.
+      // Let the Google search box accept web addresses as well as queries.
+      if (["www.google.com", "google.com"].includes(location.hostname) &&
+          activeInputEl.matches('input[name=q],textarea[name=q]')) {
+        const value = cur.trim();
+        if (!value) return;
+        const address = /^(?:https?:\/\/[^\s]+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?)$/i.test(value);
+        if (address) {
+          try {
+            const url = new URL(/^https?:/i.test(value) ? value : "https://" + value);
+            if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) {
+              location.assign(url.href);
+              return;
+            }
+          } catch { /* Search for malformed addresses normally. */ }
+        }
+        location.assign("https://www.google.com/search?q=" + encodeURIComponent(value));
+        return;
+      }
       const form = activeInputEl.closest("form");
       if (form) form.requestSubmit ? form.requestSubmit() : form.submit();
       else {
@@ -294,122 +319,23 @@
       const type = (t.type || "text").toLowerCase();
       if (!["checkbox", "radio", "button", "submit", "range", "hidden"].includes(type)) {
         activeInputEl = t;
-        if (!window.location.href.includes("youtube.com/tv")) showOsk(t);
+        if (!/(^|\.)youtube\.com$/i.test(location.hostname) || !location.pathname.startsWith("/tv")) showOsk(t);
       }
     }
   });
 
-  // Keep navigation inside the active dialog, including controls just outside a scroll port.
-  const targets = [
-    "a[href]", "button", "textarea", "input", "[tabindex]", "[onclick]",
-    "[role=button]", "[role=link]", "[role=option]", "[role=tab]", "[role=menuitem]",
-    "[role=checkbox]", "[role=radio]", "[role=switch]", "[role=gridcell]",
-    "[data-testid=tracklist-row]", "[data-testid=play-button]", ".listItem", ".cardBox"
-  ].join(",");
-  function visible(el) {
-    if (!el || !el.isConnected || el.closest("#rltv-inline-osk,#rltv-sys-vol-hud,[hidden],[inert],[aria-hidden=true],[aria-disabled=true],:disabled")) return false;
-    const r = el.getBoundingClientRect();
-    const css = getComputedStyle(el);
-    return r.width > 8 && r.height > 8 && css.display !== "none" && css.visibility !== "hidden" &&
-      css.opacity !== "0" && css.pointerEvents !== "none" && r.right > -innerWidth &&
-      r.left < innerWidth * 2 && r.top < innerHeight * 2 && r.bottom > -innerHeight;
-  }
-  function activeLayer() {
-    const layers = Array.from(document.querySelectorAll("dialog[open],[aria-modal=true],[role=dialog]")).filter(visible);
-    return layers.at(-1) || document;
-  }
-  function getSpatialCandidates() {
-    const root = activeLayer();
-    return Array.from(root.querySelectorAll(targets)).filter(visible).filter(el => {
-      if (el.matches("[tabindex='-1']:not(a,button,input,textarea,[role],[onclick])")) return false;
-      // Do not land on a decorative card wrapper when its actual control is nested.
-      if (el.matches(".listItem,.cardBox,[role=gridcell]") && el.querySelector("a[href],button")) return false;
-      return true;
-    });
-  }
-  function onScreen(el) {
-    const r = el.getBoundingClientRect();
-    return r.top < innerHeight && r.bottom > 0 && r.left < innerWidth && r.right > 0;
-  }
-  function highlightSpatial(el) {
-    if (currentSpatialEl) currentSpatialEl.classList.remove("rltv-spatial-focus");
-    currentSpatialEl = el;
-    if (!el) return;
-    el.classList.add("rltv-spatial-focus");
-    if (!el.matches("input,textarea")) el.focus({preventScroll:true});
-    el.scrollIntoView({behavior:"instant",block:"nearest",inline:"nearest"});
-  }
-  function moveSpatial(dir) {
-    const pool = getSpatialCandidates();
-    if (!pool.includes(currentSpatialEl)) {
-      const first = pool.includes(document.activeElement) ? document.activeElement : pool.find(onScreen) || pool[0];
-      highlightSpatial(first);
-      if (first) return;
-    }
-    const vertical = dir === "UP" || dir === "DOWN";
-    const sign = dir === "LEFT" || dir === "UP" ? -1 : 1;
-    if (currentSpatialEl) {
-      const a = currentSpatialEl.getBoundingClientRect();
-      let best, score = Infinity;
-      for (const el of pool) {
-        if (el === currentSpatialEl) continue;
-        const b = el.getBoundingClientRect();
-        const x = (b.left + b.right - a.left - a.right) / 2;
-        const y = (b.top + b.bottom - a.top - a.bottom) / 2;
-        const towards = sign * (vertical ? y : x);
-        if (towards < 5) continue;
-        const across = Math.abs(vertical ? x : y);
-        const overlap = vertical ? Math.min(a.right,b.right) - Math.max(a.left,b.left)
-                                 : Math.min(a.bottom,b.bottom) - Math.max(a.top,b.top);
-        if (!vertical && overlap <= 0 && across > towards) continue;
-        const cost = towards + across * 1.8 + (overlap > 0 ? 0 : 140);
-        if (cost < score) {score = cost; best = el;}
-      }
-      if (best) {highlightSpatial(best); return;}
-    }
-    if (vertical) {
-      const layer = activeLayer();
-      const scroller = layer === document ? window : layer;
-      scroller.scrollBy({top:sign * innerHeight * 0.58,behavior:"smooth"});
-      highlightSpatial(null);
-    }
-  }
+  const navigation = globalThis.createRLTVNavigation({
+    keyboard(el) {
+      el.focus({preventScroll:true});
+      if (!oskOpen) showOsk(el);
+    },
+    home() { executeCustomTask("system:home"); }
+  });
 
-  function activateSpatial() {
-    const layer = activeLayer();
-    const target = visible(currentSpatialEl) && layer.contains(currentSpatialEl) && onScreen(currentSpatialEl)
-      ? currentSpatialEl : getSpatialCandidates().find(onScreen);
-    if (!target) return;
-    highlightSpatial(target);
-    if (target.matches("input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=range]),textarea")) {
-      target.focus();
-      showOsk(target);
-    } else {
-      target.click();
-    }
-  }
-
-  function handleBack() {
-    const layer = activeLayer();
-    if (layer !== document) {
-      const close = layer.querySelector('[aria-label*="close" i],[data-testid*="close" i],[aria-label*="dismiss" i]');
-      if (close && visible(close)) close.click();
-      else if (layer.matches("dialog[open]")) layer.close();
-      else return false; // allow the site's Escape handler to run
-      highlightSpatial(null);
-      return true;
-    }
-    if (history.length > 1) history.back();
-    else executeCustomTask("system:home");
-    return true;
-  }
-
-
-  // A remote-only fallback for sites with custom, non-focusable controls.
   let pointer = null, px = 0, py = 0;
   function togglePointer() {
     if (pointer) { pointer.remove(); pointer = null; return; }
-    highlightSpatial(null);
+    navigation.clear();
     pointer = document.createElement("div");
     pointer.setAttribute("aria-hidden", "true");
     pointer.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;width:1.45vw;height:1.45vw;" +
@@ -422,7 +348,7 @@
   function movePointer(dx, dy) {
     const y = py + dy;
     if (y < 3 || y > innerHeight - 3) {
-      const layer = activeLayer();
+      const layer = navigation.activeLayer();
       (layer === document ? window : layer).scrollBy(0, Math.sign(dy) * innerHeight / 4);
     }
     px = Math.max(3, Math.min(innerWidth - 3, px + dx));
@@ -457,12 +383,13 @@
   }
   document.addEventListener("fullscreenchange", () => {
     if (pointer) (document.fullscreenElement || document.body).appendChild(pointer);
+    (document.fullscreenElement || document.body).appendChild(volHud);
   });
 
   function sendVolumeViaBg(payload) {
     try {
       chrome.runtime.sendMessage({ type: "RLTV_VOLUME_CMD", payload }, (resp) => {
-        if (resp && resp.ok && resp.data && typeof resp.data.volumePercent === "number") {
+        if (resp && resp.ok && resp.data && !resp.data.composited && typeof resp.data.volumePercent === "number") {
           showSystemVolumeHud(resp.data.volumePercent, Boolean(resp.data.muted), resp.data.activeAudioSink, resp.data.theme);
         }
       });
@@ -533,7 +460,8 @@
       if (!msg || !msg.type) return;
       if (msg.type === "REMOTE_KEY" && !document.hidden) {
         const key = {UP:"ArrowUp",DOWN:"ArrowDown",LEFT:"ArrowLeft",RIGHT:"ArrowRight",OK:"Enter",
-          BACK:"Escape",MENU:"ContextMenu",POINTER:"F6",PLAY_PAUSE:"MediaPlayPause",REWIND:"MediaRewind",FAST_FORWARD:"MediaFastForward"}[msg.action];
+          BACK:"Escape",MENU:"ContextMenu",POINTER:"F6",PLAY_PAUSE:"MediaPlayPause",REWIND:"MediaRewind",FAST_FORWARD:"MediaFastForward",
+          NEXT_TRACK:"MediaTrackNext",PREV_TRACK:"MediaTrackPrevious"}[msg.action];
         if (!key) return;
         const keyCode = {ArrowLeft:37,ArrowRight:39,ArrowUp:38,ArrowDown:40,Enter:13,Escape:27}[key];
         for (const type of ["keydown", "keyup"]) (document.activeElement || document.body).dispatchEvent(
@@ -546,7 +474,7 @@
           shade.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:black";
           (document.fullscreenElement || document.body).appendChild(shade);
         } else if (!msg.isStandby && shade) shade.remove();
-      } else if (msg.type === "VOLUME_OSD") {
+      } else if (msg.type === "VOLUME_OSD" && !msg.composited) {
         showSystemVolumeHud(msg.volumePercent, Boolean(msg.muted), msg.activeAudioSink, msg.theme);
       } else if (msg.type === "BRIGHTNESS_OSD" && typeof msg.brightnessPercent === "number") {
         applySoftwareBrightness(msg.brightnessPercent, msg.activeBackend || "software");
@@ -586,7 +514,8 @@
     }
     if (e.key === "AudioVolumeMute" || e.key === "VolumeMute" || e.key === "F10") {
       e.preventDefault();
-      sendVolumeViaBg({ toggleMute: true });
+      // Hardware Mute is handled by evdev even on the stock Cage fallback.
+      if (e.key === "F10" && !e.repeat) sendVolumeViaBg({ toggleMute: true });
       return;
     }
 
@@ -658,44 +587,14 @@
       else if (e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); oskRow = Math.min(rows.length - 1, oskRow + 1); oskCol = Math.min(oskCol, rows[oskRow].length - 1); renderOskKeys(); }
       else if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); oskCol = Math.max(0, oskCol - 1); renderOskKeys(); }
       else if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); oskCol = Math.min(rows[oskRow].length - 1, oskCol + 1); renderOskKeys(); }
-      else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); triggerOskKey(rows[oskRow][oskCol]); }
+      else if (e.key === "Enter" && !e.repeat) { e.preventDefault(); e.stopPropagation(); triggerOskKey(rows[oskRow][oskCol]); }
       else if (e.key === "Escape" || e.key === "GoBack") { e.preventDefault(); e.stopPropagation(); hideOsk(); }
       return;
     }
 
-    const isNativeLeanback =
-      window.location.href.includes("youtube.com/tv") ||
-      /(^|\.)netflix\.com$/i.test(window.location.hostname) ||
-      /(^|\.)sonyliv\.com$/i.test(window.location.hostname);
-    if (!isNativeLeanback) {
-      const video = Array.from(document.querySelectorAll("video")).find(v => {
-        const r = v.getBoundingClientRect();
-        return r.width >= innerWidth * .72 && r.height >= innerHeight * .65 && onScreen(v) && !v.ended;
-      });
-      if (video && activeLayer() === document) {
-        // Native player navigation & controls keep their own D-pad semantics.
-        highlightSpatial(null);
-        if (e.key === "MediaPlayPause") {
-          e.preventDefault(); e.stopImmediatePropagation();
-          if (video.paused) video.play().catch(() => {}); else video.pause();
-        } else if (e.key === "MediaRewind" || e.key === "MediaFastForward") {
-          e.preventDefault(); e.stopImmediatePropagation();
-          video.currentTime = Math.max(0, Math.min(video.duration || Infinity, video.currentTime + (e.key === "MediaRewind" ? -10 : 10)));
-        }
-        return;
-      }
-      if (["Escape","GoBack","BrowserBack","Backspace"].includes(e.key)) {
-        if (handleBack()) { e.preventDefault(); e.stopImmediatePropagation(); }
-        return;
-      }
-      if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Enter"].includes(e.key)) {
-        e.preventDefault(); e.stopImmediatePropagation();
-      }
-      if (e.key === "ArrowUp") { e.preventDefault(); moveSpatial("UP"); }
-      else if (e.key === "ArrowDown") { e.preventDefault(); moveSpatial("DOWN"); }
-      else if (e.key === "ArrowLeft") { e.preventDefault(); moveSpatial("LEFT"); }
-      else if (e.key === "ArrowRight") { e.preventDefault(); moveSpatial("RIGHT"); }
-      else if (e.key === "Enter" && !e.repeat) activateSpatial();
+    if (navigation.handleKey(e)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
     }
   }, true);
 })();

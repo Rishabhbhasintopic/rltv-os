@@ -30,6 +30,7 @@ except ImportError:
     HAS_PSUTIL = False
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
+DISPLAY_RUN = Path("/run/rltv")
 sys.path.insert(0, str(ROOT_DIR / "system" / "input-manager"))
 sys.path.insert(0, str(ROOT_DIR / "system" / "keyboard-service"))
 
@@ -48,10 +49,11 @@ logging.basicConfig(
 logger = logging.getLogger("rltv-backend")
 
 SEARCH_TARGETS = {
+    "spotify": "https://open.spotify.com/search/",
     "youtube": "https://www.youtube.com/tv#/search?q=",
     "primevideo": "https://www.primevideo.com/search?phrase=",
     "netflix": "https://www.netflix.com/search?q=",
-    "browser": "https://duckduckgo.com/?q=",
+    "browser": "https://www.google.com/search?q=",
 }
 
 
@@ -119,15 +121,20 @@ APP_REGISTRY: Dict[str, Dict[str, str]] = {
         "mode": "MODE_2_TV_WEB",
         "url": "https://app.plex.tv/desktop"
     },
+    "mirror": {
+        "name": "Screen Mirroring",
+        "mode": "MODE_1_NATIVE",
+        "url": "native://mirror"
+    },
     "jellyfin": {
         "name": "Jellyfin",
-        "mode": "MODE_2_TV_WEB",
-        "url": "http://127.0.0.1:8096"
+        "mode": "MODE_1_NATIVE",
+        "url": "native://jellyfin"
     },
     "browser": {
         "name": "Browser",
         "mode": "MODE_3_COMPATIBILITY",
-        "url": "https://www.wikipedia.org"
+        "url": "https://www.google.com/"
     }
 }
 
@@ -205,6 +212,7 @@ class UniversalAppAdapterManager:
         self.theme: str = "light"
         self.wallpaper_light: str = "light-silk"
         self.wallpaper_dark: str = "dark-silk"
+        self.navigation_sounds = True
         self.screensaver_enabled: bool = True
         self.screensaver_timeout_seconds: int = 300
         self.theme_mode: str = "manual"
@@ -251,6 +259,8 @@ class UniversalAppAdapterManager:
                     self.wallpaper_light = data["wallpaperLight"]
                 if data.get("wallpaperDark") in VALID_DARK_WALLPAPERS:
                     self.wallpaper_dark = data["wallpaperDark"]
+                if isinstance(data.get("navigationSounds"), bool):
+                    self.navigation_sounds = data["navigationSounds"]
                 if isinstance(data.get("screensaverEnabled"), bool):
                     self.screensaver_enabled = data["screensaverEnabled"]
                 if isinstance(data.get("screensaverTimeoutSeconds"), int) and data["screensaverTimeoutSeconds"] in VALID_SCREENSAVER_TIMEOUTS:
@@ -292,6 +302,7 @@ class UniversalAppAdapterManager:
                     "theme": self.theme,
                     "wallpaperLight": self.wallpaper_light,
                     "wallpaperDark": self.wallpaper_dark,
+                    "navigationSounds": self.navigation_sounds,
                     "screensaverEnabled": self.screensaver_enabled,
                     "screensaverTimeoutSeconds": self.screensaver_timeout_seconds,
                     "themeMode": self.theme_mode,
@@ -311,7 +322,32 @@ class UniversalAppAdapterManager:
         except Exception:
             pass
 
-    async def broadcast(self, message: Dict[str, object]) -> None:
+    def send_display_event(self, event: dict, *, panel_only=False) -> bool:
+        """Local, nonblocking delivery. A missing overlay leaves legacy routes usable."""
+        if self.get_active_supervised_app() == "launcher":
+            return False
+        path = DISPLAY_RUN / ("control-keys.sock" if panel_only else "display-events.sock")
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+                client.setblocking(False)
+                client.sendto(json.dumps(event).encode(), str(path))
+            return True
+        except OSError:
+            return False
+
+    def display_key(self, action: str) -> bool:
+        if action in ("MENU", "LONG_PRESS_OK"):
+            return self.send_display_event({"action": "MENU"})
+        if action in ("LEFT", "RIGHT", "UP", "DOWN", "BACK", "OK"):
+            return self.send_display_event({"action": action}, panel_only=True)
+        return False
+
+    async def broadcast(self, message: Dict[str, object]) -> bool:
+        composited = message.get("type") == "VOLUME_OSD" and self.send_display_event(message)
+        if composited:
+            message = {**message, "composited": True}
+        if message.get("type") == "TV_POWER_STATE" and message.get("isStandby"):
+            self.send_display_event({"action": "CLOSE"})
         dead: List[web.WebSocketResponse] = []
         raw = json.dumps(message)
         for ws in list(self.ws_clients):
@@ -321,13 +357,27 @@ class UniversalAppAdapterManager:
                 dead.append(ws)
         for ws in dead:
             self.ws_clients.discard(ws)
+        return composited
 
     async def route_native_remote(self, action: str) -> Optional[bool]:
+        if self.display_key(action):
+            return True
         active = self.get_active_supervised_app()
-        kodi = ("kodi", "native:kodi")
+        if active == "mirror":
+            if action == "BACK":
+                return self.request_supervisor_switch("launcher", reason="HOME_TRANSITION")
+            if action in ("LEFT", "RIGHT", "UP", "DOWN", "OK"):
+                try:
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+                        client.setblocking(False)
+                        client.sendto(action.encode("ascii"), str(DISPLAY_RUN / "mirror.sock"))
+                except OSError:
+                    return False
+            return True
+        kodi = ("kodi", "native:kodi", "jellyfin")
         if active not in kodi:
             return None
-        if action == "MENU":
+        if action in ("MENU", "LONG_PRESS_OK"):
             return self.request_supervisor_switch("launcher", query="/?controls=1", reason="REMOTE_MENU")
         return await asyncio.to_thread(
             self.kodi_remote.send, action, lambda: self.get_active_supervised_app() in kodi
@@ -891,8 +941,12 @@ class UniversalAppAdapterManager:
         screensaver_timeout_seconds: Optional[int] = None,
         brightness_percent: Optional[int] = None,
         brightness_mode: Optional[str] = None,
+        navigation_sounds: Optional[bool] = None,
     ) -> Dict[str, object]:
         changed = False
+        if isinstance(navigation_sounds, bool):
+            self.navigation_sounds = navigation_sounds
+            changed = True
         if theme_mode in ("manual", "auto"):
             self.theme_mode = theme_mode
             changed = True
@@ -956,6 +1010,7 @@ class UniversalAppAdapterManager:
             "nightSchedule": sched,
             "wallpaperLight": self.wallpaper_light,
             "wallpaperDark": self.wallpaper_dark,
+            "navigationSounds": self.navigation_sounds,
             "screensaverEnabled": self.screensaver_enabled,
             "screensaverTimeoutSeconds": self.screensaver_timeout_seconds,
             "themeMode": self.theme_mode,
@@ -1194,6 +1249,7 @@ class UniversalAppAdapterManager:
             "theme": self.theme,
             "wallpaperLight": self.wallpaper_light,
             "wallpaperDark": self.wallpaper_dark,
+            "navigationSounds": self.navigation_sounds,
             "screensaverEnabled": self.screensaver_enabled,
             "screensaverTimeoutSeconds": self.screensaver_timeout_seconds,
             "uptimeSeconds": int(time.monotonic()),
@@ -1321,14 +1377,14 @@ def create_app() -> web.Application:
             delta=body.get("delta"),
             toggle_mute=bool(body.get("toggleMute", False)),
         )
-        await manager.broadcast({
+        composited = await manager.broadcast({
             "type": "VOLUME_OSD",
             "volumePercent": res["volumePercent"],
             "muted": res["muted"],
             "activeAudioSink": res["activeAudioSink"],
             "theme": res["theme"],
         })
-        return web.json_response(res)
+        return web.json_response({**res, "composited": composited})
 
     async def handle_audio_sinks(request: web.Request) -> web.Response:
         sinks = await manager.io.probe("sinks", manager.list_audio_sinks)
@@ -1366,6 +1422,7 @@ def create_app() -> web.Application:
             night_end_time=str(body["nightEndTime"]) if "nightEndTime" in body else None,
             wallpaper_light=str(body["wallpaperLight"]) if "wallpaperLight" in body else None,
             wallpaper_dark=str(body["wallpaperDark"]) if "wallpaperDark" in body else None,
+            navigation_sounds=body.get("navigationSounds"),
             screensaver_enabled=bool(body["screensaverEnabled"]) if "screensaverEnabled" in body else None,
             screensaver_timeout_seconds=int(body["screensaverTimeoutSeconds"]) if "screensaverTimeoutSeconds" in body else None,
             brightness_percent=int(body["brightnessPercent"]) if "brightnessPercent" in body else None,
@@ -1542,6 +1599,8 @@ def create_app() -> web.Application:
         app_id = str(body.get("appId", "")).strip()
         query = str(body.get("query", ""))
         spawn_real = bool(body.get("spawnRealProcess", False))
+        if app_id == "launcher" and spawn_real and query == "/?controls=1" and manager.display_key("MENU"):
+            return web.json_response({"ok": True, "supervised": True, "overlay": True})
         if app_id != "launcher" and app_id not in APP_REGISTRY:
             return web.json_response({"ok": False, "message": "Unknown TV app."}, status=404)
         search = str(body.get("search") or "").strip()
@@ -1628,6 +1687,8 @@ def create_app() -> web.Application:
             handled = await manager.route_native_remote(action)
             if handled is not None:
                 return web.json_response({"ok": handled, "broadcasted": 0})
+        elif manager.display_key(action):
+            return web.json_response({"ok": True, "broadcasted": 0})
         await manager.broadcast(payload)
         return web.json_response({"ok": True, "broadcasted": len(manager.ws_clients)})
 

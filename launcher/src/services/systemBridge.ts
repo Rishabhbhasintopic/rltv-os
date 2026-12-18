@@ -83,6 +83,7 @@ export const CUSTOM_REMOTE_TASKS: RemoteTaskOption[] = [
   { task: "app:spotify", label: "Open Spotify", group: "Apps" },
   { task: "app:kodi", label: "Open Kodi", group: "Apps" },
   { task: "app:plex", label: "Open Plex", group: "Apps" },
+  { task: "app:mirror", label: "Open Screen Mirroring", group: "Apps" },
   { task: "app:jellyfin", label: "Open Jellyfin", group: "Apps" },
   { task: "app:browser", label: "Open Browser", group: "Apps" },
   { task: "system:home", label: "Go to Home Screen", group: "System" },
@@ -236,6 +237,7 @@ export interface SystemTelemetry {
   theme: UITheme;
   wallpaperLight?: string;
   wallpaperDark?: string;
+  navigationSounds?: boolean;
   screensaverEnabled?: boolean;
   screensaverTimeoutSeconds?: number;
   themeMode?: ThemeMode;
@@ -571,6 +573,7 @@ class RLTVSystemBridge {
     nightEndTime?: string;
     wallpaperLight?: string;
     wallpaperDark?: string;
+    navigationSounds?: boolean;
     screensaverEnabled?: boolean;
     screensaverTimeoutSeconds?: number;
     brightnessPercent?: number;
@@ -886,16 +889,25 @@ class RLTVSystemBridge {
   }
 
   public async powerAction(action: "reboot" | "shutdown"): Promise<void> {
-    if (typeof fetch === "undefined" || isJsdom()) return;
+    await this.sendPowerRequest(action);
+  }
+
+  public restartAfterUpdate(): Promise<boolean> {
+    return this.sendPowerRequest("reboot");
+  }
+
+  private async sendPowerRequest(action: "reboot" | "shutdown"): Promise<boolean> {
+    if (typeof fetch === "undefined" || isJsdom()) return false;
     try {
-      await fetch(`${this.backendBaseUrl}/api/power`, {
+      const response = await fetch(`${this.backendBaseUrl}/api/power`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action }),
         signal: AbortSignal.timeout(2000)
       });
+      return response.ok && !!(await response.json()).ok;
     } catch {
-      // ignore
+      return false;
     }
   }
 

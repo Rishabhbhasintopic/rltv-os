@@ -1,11 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
-
-const SONYLIV_JS_PATH = path.resolve(
-  __dirname,
-  "../../system/app-adapter/chromium-tv-extension/sonyliv_tv.js"
-);
+import { loadNavigation } from "./testNavigation";
 
 function setRect(el: Element, rect: { left: number; top: number; width: number; height: number }) {
   (el as any).getBoundingClientRect = () => ({
@@ -21,26 +15,8 @@ function setRect(el: Element, rect: { left: number; top: number; width: number; 
   });
 }
 
-function loadSonyLivEngine(url: string) {
-  delete (window as any).__RLTV_SONYLIV_TV_ACTIVE__;
-  delete (window as any).__RLTV_SONYLIV_TV__;
-  delete (window as any).__RLTV_OSK__;
-  Object.defineProperty(window, "location", {
-    configurable: true,
-    value: new URL(url),
-  });
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: 1920 });
-  Object.defineProperty(window, "innerHeight", { configurable: true, value: 1080 });
-  const src = fs.readFileSync(SONYLIV_JS_PATH, "utf-8");
-  const fn = new Function(src);
-  fn();
-}
-
-describe("SonyLIV 10-Foot TV Remote Engine (sonyliv_tv.js)", () => {
+describe("Shared TV navigation on SonyLIV", () => {
   beforeEach(() => {
-    if ((window as any).__RLTV_SONYLIV_TV__?.destroy) {
-      (window as any).__RLTV_SONYLIV_TV__.destroy();
-    }
     document.body.innerHTML = "";
     document.documentElement.className = "";
     vi.useFakeTimers();
@@ -75,20 +51,20 @@ describe("SonyLIV 10-Foot TV Remote Engine (sonyliv_tv.js)", () => {
     const nextClick = vi.fn();
     document.getElementById("tray-next")!.addEventListener("click", nextClick);
 
-    loadSonyLivEngine("https://www.sonyliv.com/");
+    loadNavigation("https://www.sonyliv.com/");
     vi.advanceTimersByTime(500);
 
     // Initial focus lands on Hero Watch Now CTA
-    expect(document.getElementById("hero-watch")!.classList.contains("rltv-sl-focus")).toBe(true);
+    expect(document.getElementById("hero-watch")!.classList.contains("rltv-spatial-focus")).toBe(true);
 
     // ArrowDown moves into first card of carousel tray
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-    expect(document.getElementById("card-1")!.classList.contains("rltv-sl-focus")).toBe(true);
-    expect(document.getElementById("rltv-sl-title-bar")!.classList.contains("visible")).toBe(true);
+    expect(document.getElementById("card-1")!.classList.contains("rltv-spatial-focus")).toBe(true);
+    expect(document.activeElement?.id).toBe("card-1");
 
     // ArrowRight moves to card-2
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
-    expect(document.getElementById("card-2")!.classList.contains("rltv-sl-focus")).toBe(true);
+    expect(document.getElementById("card-2")!.classList.contains("rltv-spatial-focus")).toBe(true);
 
     // ArrowRight at edge triggers carousel next button pagination
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
@@ -109,11 +85,10 @@ describe("SonyLIV 10-Foot TV Remote Engine (sonyliv_tv.js)", () => {
     setRect(document.getElementById("close-btn")!, { left: 1020, top: 220, width: 40, height: 40 });
 
     const oskOpen = vi.fn();
-    loadSonyLivEngine("https://www.sonyliv.com/");
-    (window as any).__RLTV_OSK__ = { open: oskOpen, isOpen: () => false };
+    loadNavigation("https://www.sonyliv.com/", oskOpen);
     vi.advanceTimersByTime(500);
 
-    expect(document.getElementById("phone-input")!.classList.contains("rltv-sl-focus")).toBe(true);
+    expect(document.getElementById("phone-input")!.classList.contains("rltv-spatial-focus")).toBe(true);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     expect(oskOpen).toHaveBeenCalledTimes(1);
 
@@ -134,12 +109,11 @@ describe("SonyLIV 10-Foot TV Remote Engine (sonyliv_tv.js)", () => {
     setRect(document.getElementById("sl-video")!, { left: 0, top: 0, width: 1920, height: 1080 });
     setRect(document.getElementById("native-pause")!, { left: 80, top: 960, width: 80, height: 44 });
 
-    loadSonyLivEngine("https://www.sonyliv.com/watch/india-vs-australia-live");
+    loadNavigation("https://www.sonyliv.com/watch/india-vs-australia-live");
     vi.advanceTimersByTime(500);
 
-    expect((window as any).__RLTV_SONYLIV_TV__.isWatchMode()).toBe(true);
     expect(document.getElementById("rltv-sl-title-bar")).toBeNull();
-    expect(document.querySelector(".rltv-sl-focus")).toBeNull();
+    expect(document.querySelector(".rltv-spatial-focus")).toBeNull();
 
     // Navigation & playback keys MUST NOT be intercepted during playback
     for (const key of ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "Enter", " "]) {

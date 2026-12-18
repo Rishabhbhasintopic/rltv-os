@@ -51,6 +51,8 @@ CEC_KEY_MAP: Dict[str, str] = {
     "pause-play function": "PLAY_PAUSE",
     "play function": "PLAY_PAUSE",
     "stop": "BACK",
+    "previous": "PREV_TRACK",
+    "next": "NEXT_TRACK",
     "rewind": "REWIND",
     "fast forward": "FAST_FORWARD",
     "backward": "REWIND",

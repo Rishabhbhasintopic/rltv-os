@@ -1,0 +1,75 @@
+.update-center {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:.9rem; color:var(--ink);
+  --accent:#15735f;
+}
+[data-theme=dark] .update-center {--accent:#83ebcb}
+.update-center :is(header,footer,.update-actions,.update-eyebrow,.update-options,.update-pages,button,.update-warning,.update-meter) {
+  display:flex; align-items:center; gap:.72rem;
+}
+.update-center svg {width:1.18rem; height:1.18rem; flex:none}
+.tv-settings .update-center button {
+  border-radius:3rem; padding:.52rem 1.04rem; white-space:nowrap; gap:.55rem;
+  color:var(--ink); transition:background .16s; cursor:pointer;
+}
+.update-center button:hover {background:var(--wash)}
+.update-center :is(button:disabled,button[aria-disabled=true]) {opacity:.64; cursor:default}
+.update-center .update-hero {
+  display:block; position:relative; isolation:isolate; overflow:hidden; padding:1.28rem 1.7rem 1.42rem;
+  background:linear-gradient(100deg,#071726 0%,#0a2037e6 36%,#06254029 95%),
+    url("/scenes/fjord.webp") center 48% / cover;
+  border-radius:1.35rem; color:white;
+}
+.update-eyebrow {font-size:.99rem; font-weight:750; color:#d7e7fa}
+.update-eyebrow i {width:.25rem;height:.25rem;border-radius:50%;background:#8da7bf}
+.update-eyebrow b {font-size:.87rem;color:#9ff4df;background:#103b41;border:1px solid #aafae837;
+  border-radius:1rem;padding:.1rem .66rem}
+.settings-body .update-hero h2 {font-size:2.43rem; margin:.54rem 0 .35rem}
+.update-hero p {color:#dae6f4; font-weight:550; font-size:1rem; min-height:1.5em}
+.update-hero strong {color:#adffdf; font-weight:800}
+.update-actions {margin-top:1.04rem}
+.tv-settings .update-actions button {background:#152942d4; color:white; padding:.67rem 1.28rem; border:1px solid #ffffff39}
+.tv-settings .update-actions button:first-child {background:#f5faff;color:#0a1e34; font-weight:800}
+.tv-settings .update-actions button:hover {background:#b4fae9;color:#0a1e34}
+.update-symbol {
+  position:absolute; right:6.4rem; top:50%; transform:translateY(-50%); z-index:-1;
+  width:6.35rem; aspect-ratio:1; display:grid; place-items:center; border-radius:50%;
+  background:linear-gradient(140deg,#dfffffcc,#6aa5c585 49%,#133b5f82); border:1px solid #ffffff9e;
+  box-shadow:0 0 0 1rem #bbebff1c,0 0 0 2.3rem #c0efff15,0 0 0 4rem #b9ebff10,0 0 3rem #06254150;
+}
+.update-symbol svg {width:3.48rem;height:3.48rem;stroke-width:1.65;filter:drop-shadow(0 .15rem .3rem #112b4c66)}
+.update-meter {margin-top:.65rem; width:72%; font-variant-numeric:tabular-nums}
+.update-meter progress {flex:auto; height:.48rem; border:0; appearance:none}
+.update-meter progress::-webkit-progress-bar {background:#ffffff35; border-radius:1rem}
+.update-meter progress::-webkit-progress-value {background:#89f1d5;border-radius:1rem;transition:width .3s}
+.update-reader,.update-prefs {
+  padding:.86rem 1.28rem; background:var(--tile); border:1px solid var(--edge); border-radius:1.16rem;
+}
+.update-reader header {margin-bottom:.74rem}
+.update-reader button,.update-options button:not(:last-child) {background:var(--wash)}
+.tv-settings .update-center button[aria-pressed=true]:not([data-testid=ota-btn-autocheck]) {
+  background:var(--selected); color:var(--on-selected);
+}
+.update-reader h3 {margin:0 0 .4rem .14rem}
+.update-copy {
+  line-height:1.48rem; font-size:1.08rem; font-weight:540; white-space:pre-wrap; overflow-wrap:anywhere;
+  height:5.92rem; column-count:1; column-gap:0; column-fill:auto; overflow:hidden; margin:0 .14rem;
+  color:var(--hint); scroll-behavior:auto; user-select:text;
+}
+.update-date {font-size:.96rem; color:var(--hint); margin-left:auto}
+.update-pages {margin-left:auto; font-variant-numeric:tabular-nums;font-weight:750}
+.tv-settings .update-pages button {padding:.6rem; width:2.65rem; justify-content:center}
+.update-options {gap:.6rem}
+.update-options h3 {margin-right:.42rem}
+.tv-settings .update-options button:last-child {margin-left:auto;padding-right:.4rem}
+.update-options i {display:block;width:2.45rem;padding:.2rem;border-radius:1rem;background:#76849a}
+.update-options i::before {content:"";height:1.02rem;width:1.02rem;display:block;background:white;border-radius:100%}
+.update-options button[aria-pressed=true] i {background:#148963}
+.update-options button[aria-pressed=true] i::before {margin-left:auto}
+.update-prefs footer {margin-top:.7rem;padding-top:.63rem;border-top:1px solid var(--edge); color:var(--hint);font-weight:600;font-size:.95rem}
+.update-prefs footer span+span::before {content:"·";margin-right:.72rem}
+.tv-settings .update-prefs footer button {margin-left:auto; color:var(--ink);background:var(--wash)}
+.update-warning {padding:.75rem 1rem;background:#ff994321;border-radius:.85rem;overflow-wrap:anywhere;font-weight:650}
+@media (max-aspect-ratio: 3/2) {
+  .update-options,.update-reader header,.update-prefs footer {flex-wrap:wrap}
+  .update-symbol {display:none}
+}

@@ -55,6 +55,7 @@ class KodiRemote:
         "UP": "KEY_UP", "DOWN": "KEY_DOWN", "LEFT": "KEY_LEFT", "RIGHT": "KEY_RIGHT",
         "OK": "KEY_ENTER", "BACK": "KEY_BACKSPACE", "PLAY_PAUSE": "KEY_SPACE",
         "REWIND": "KEY_R", "FAST_FORWARD": "KEY_F",
+        "PREV_TRACK": "KEY_PREVIOUSSONG", "NEXT_TRACK": "KEY_NEXTSONG",
     }
 
     def __init__(self):
