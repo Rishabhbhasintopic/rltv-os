@@ -35,6 +35,55 @@ class RemoteAccessManager:
         self.sshd_config_dir = sshd_config_dir or Path("/etc/ssh/sshd_config.d")
         self.sshd_main_config = Path("/etc/ssh/sshd_config")
         self.ssh_user = ssh_user
+        self.setup_marker = Path("/etc/rltv/ssh-setup-required")
+
+    def password_mode(self):
+        if self.setup_marker.exists():
+            return "initial"
+        # passwd -S reports account status without exposing any password hashes.
+        try:
+            fields = _run(["passwd", "-S", self.ssh_user]).stdout.split()
+            if fields[0] == self.ssh_user:
+                return {"P": "change", "L": "unset", "NP": "unset"}.get(fields[1], "unavailable")
+        except (IndexError, OSError, subprocess.TimeoutExpired):
+            pass
+        return "unavailable"
+
+    def change_password(self, current, new, confirm):
+        def fail(message):
+            return {"ok": False, "message": message}
+        if any(not isinstance(value, str) or len(value) > 512 or not value.isprintable()
+               for value in (current, new, confirm)):
+            return fail("Enter a single line for each password.")
+        if new != confirm:
+            return fail("Passwords do not match. Try again.")
+        if not 10 <= len(new) <= 128 or len(new.strip()) < 10 or ":" in new or new == current:
+            return fail("Use a different password of 10–128 characters without colons.")
+        mode = self.password_mode()
+        user = self.ssh_user
+        if mode == "change":
+            if not current:
+                return fail("Enter your current password.")
+            # Let Debian PAM verify the current password as the unprivileged user.
+            cmd = ["runuser", "-u", user, "--", "passwd"]
+            data = f"{current}\n{new}\n{new}\n"
+        elif mode in ("initial", "unset"):
+            cmd = ["chpasswd"]
+            data = f"{user}:{new}\n"
+        else:
+            return fail("Password settings are unavailable on this system.")
+        try:
+            result = subprocess.run(cmd, input=data.encode(), stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=12, check=False)
+            if result.returncode:
+                return fail("Password not changed. Check the current password and try a stronger new one.")
+            if mode == "initial":
+                self.setup_marker.unlink()
+        except (OSError, subprocess.TimeoutExpired, UnicodeError):
+            return fail("Could not confirm the password change. Check your SSH settings.")
+        return {"ok": True, "message": "Password saved. SSH stays off until you enable it."
+                if mode == "initial" else "SSH password saved."}
+
 
     def _resolve_service_name(self) -> str:
         if not shutil.which("systemctl"):
@@ -146,6 +195,7 @@ class RemoteAccessManager:
 
         return {
             "installed": installed,
+            "passwordMode": self.password_mode(),
             "serviceName": svc,
             "status": "Running" if running else "Stopped",
             "running": running,
@@ -168,6 +218,8 @@ class RemoteAccessManager:
         if not shutil.which("systemctl"):
             return {"ok": False, "message": "systemctl is not available in this environment"}
 
+        if action in ("enable", "restart") and self.setup_marker.exists():
+            return {"ok": False, "message": "Set your own SSH password before enabling remote access."}
         svc = self._resolve_service_name()
         if action == "enable":
             # Ensure host keys exist before starting sshd

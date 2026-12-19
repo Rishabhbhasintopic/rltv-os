@@ -131,6 +131,7 @@ export interface AuthAppDiagnostic {
 }
 
 export interface RemoteAccessStatus {
+  passwordMode?: "change" | "initial" | "unset" | "unavailable";
   installed: boolean;
   serviceName: string;
   status: "Running" | "Stopped";
@@ -485,7 +486,7 @@ class RLTVSystemBridge {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sinkId }),
-        signal: AbortSignal.timeout(3000)
+        signal: AbortSignal.timeout(10000)
       });
       if (res.ok) return await res.json();
     } catch {
@@ -756,6 +757,20 @@ class RLTVSystemBridge {
       // ignore
     }
     return null;
+  }
+
+  public async changeSshPassword(current: string, password: string, confirm: string) {
+    try {
+      const res = await fetch(`${this.backendBaseUrl}/api/remote-access/password`, {
+        method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ current, password, confirm }),
+        signal: AbortSignal.timeout(15000)
+      });
+      return await res.json() as {ok: boolean; message: string};
+    } catch {
+      return {ok: false, message: "Could not confirm the change. Check Remote Access."};
+    }
   }
 
   public async controlRemoteAccess(

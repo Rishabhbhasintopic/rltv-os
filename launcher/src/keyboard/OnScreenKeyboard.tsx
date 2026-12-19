@@ -7,6 +7,7 @@ export type InputFieldCategory =
   | "text"
   | "email"
   | "password"
+  | "ssh-password"
   | "wifi-password"
   | "url"
   | "search"
@@ -65,7 +66,8 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
   const [capsLock, setCapsLock] = useState<boolean>(false);
   const [showPassword, setShowPassword] = useState<boolean>(false);
 
-  const isPasswordType = fieldType === "password" || fieldType === "wifi-password";
+  const ssh = fieldType === "ssh-password";
+  const isPasswordType = ssh || fieldType === "password" || fieldType === "wifi-password";
 
   useEffect(() => {
     if (visible) {
@@ -75,7 +77,7 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
   }, [visible, initialValue]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || fieldType === "ssh-password") return;
     return listenForTyping(({op, text}) => {
       if (op === "enter") {
         onCommit(value, fieldType === "search" ? "search" : "done");
@@ -116,7 +118,7 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
         dockPosition === "top" ? "top-4" : "bottom-4"
       }`}
     >
-      <div className="w-full max-w-5xl rounded-[2rem] bg-white/88 backdrop-blur-2xl border border-white/90 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.28)] p-5 text-zinc-900">
+      <div className="w-full max-w-5xl rounded-[2rem] bg-white backdrop-blur-2xl border border-white/90 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.28)] p-5 text-zinc-900">
         <div className="flex items-center justify-between gap-4 mb-3">
           <div className="text-base font-semibold text-zinc-900">{label}</div>
           <div className="text-xs text-zinc-500">Arrows to move • OK to type • Back to close</div>
@@ -286,6 +288,7 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
             Space
           </button>
 
+          {!ssh && (
           <button
             type="button"
             data-focus-id="osk-key-search"
@@ -297,7 +300,7 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
           >
             <Search className="w-4 h-4" />
             <span>Search</span>
-          </button>
+          </button>)}
 
           <button
             type="button"
@@ -309,7 +312,7 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
             className="col-span-3 py-2.5 rounded-xl bg-zinc-950 text-white font-semibold text-sm flex items-center justify-center gap-1.5 tv-spring"
           >
             <Check className="w-4 h-4" />
-            <span>Done</span>
+            <span>{ssh ? (label.startsWith("Confirm") ? "Save" : "Next") : "Done"}</span>
           </button>
         </div>
       </div>

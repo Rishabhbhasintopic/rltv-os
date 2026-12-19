@@ -407,10 +407,25 @@ GETTYEOF
             # Generate unique OpenSSH host keys for this installed TV device
             rm -f /etc/ssh/ssh_host_*
             ssh-keygen -A 2>/dev/null || true
-            for svc in NetworkManager.service systemd-timesyncd.service seatd.service ssh.service rltv-ota.service rltv-backend.service rltv-input.service rltv-keyboard.service rltv-watchdog.service rltv-chromium-flush.service; do
+            for svc in NetworkManager.service systemd-timesyncd.service seatd.service rltv-ota.service rltv-backend.service rltv-input.service rltv-keyboard.service rltv-watchdog.service rltv-chromium-flush.service; do
                 systemctl enable \"\${svc}\" 2>/dev/null || true
             done
         " >>"${INSTALL_LOG}" 2>&1 || true
+
+        # New installs only. Also block socket activation until the local
+        # owner replaces the initial password. Never run this during OTA.
+        touch "$TARGET_MNT/etc/rltv/ssh-setup-required"
+        for unit in ssh.service ssh.socket; do
+            mkdir -p "$TARGET_MNT/etc/systemd/system/$unit.d"
+            printf '%s\n' '[Unit]' 'ConditionPathExists=!/etc/rltv/ssh-setup-required' > \
+                "$TARGET_MNT/etc/systemd/system/$unit.d/90-rltv-setup.conf"
+            systemctl --root="$TARGET_MNT" disable "$unit" >>"$INSTALL_LOG" 2>&1 || true
+        done
+        # Install the requested account-name bootstrap password in locked
+        # form, so even a local console cannot use the public default.
+        local tv_login=rltv
+        printf '%s:%s\n' "$tv_login" "$tv_login" | chroot "$TARGET_MNT" /usr/sbin/chpasswd
+        chroot "$TARGET_MNT" /usr/bin/passwd -l "$tv_login" >>"$INSTALL_LOG" 2>&1
 
         # Write real installation provenance metadata into /etc/rltv/.installed
         cat > "${TARGET_MNT}/etc/rltv/.installed" << INSTEOF

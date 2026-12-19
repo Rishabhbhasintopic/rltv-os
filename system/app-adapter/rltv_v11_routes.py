@@ -101,6 +101,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
     phone_input = TVInput(manager)
     app.on_cleanup.append(phone_input.close)
     app.router.add_post("/api/connectivity/edit/{ticket}", phone_input.take_edit)
+    app.router.add_post("/api/connectivity/edit/{ticket}/result", phone_input.finish_edit)
     search_wl = WatchlistAndSearchService(db, websites, app_registry)
     perf_net = PerformanceAndNetworkService()
     voice = VoiceAssistantEngine(db)

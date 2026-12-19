@@ -1,14 +1,14 @@
-# RLTV OS · 1.6.1 Stable
+# RLTV OS · 1.6.2 Stable
 
 RLTV OS turns a 64-bit Intel or AMD PC into a TV system. Connect the PC to a display over HDMI and use a remote to move between streaming apps, local media and settings. The system runs Debian 13, a React launcher, Chromium web apps and native Kodi and Jellyfin clients.
 
-**[Download RLTV OS 1.6.1 Stable](https://github.com/Rishabhbhasintopic/rltv-os/releases/tag/v1.6.1)** · [the 1.6.1 installer ISO](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.6.1/RL-TV-OS-1.6.1-amd64.iso) · [USB and Proxmox guide](docs/INSTALL.md) · [Release and recovery](docs/RELEASE-1.6.1.md)
+**[Download RLTV OS 1.6.2 Stable](https://github.com/Rishabhbhasintopic/rltv-os/releases/tag/v1.6.2)** · [the 1.6.2 installer ISO](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.6.2/RL-TV-OS-1.6.2-amd64.iso) · [USB and Proxmox guide](docs/INSTALL.md) · [Release and recovery](docs/RELEASE-1.6.2.md)
 
-**New in 1.6.1** · Scan the code on Home to pair your phone. Use the D-pad, trackpad or phone keyboard, add another phone and manage connected devices. [Phone Remote guide](docs/PHONE-REMOTE.md) · [All versions](https://rltv.rishabhslab.in/releases/)
+**New in 1.6.2** · Choose HDMI or speakers in Settings, tune phone trackpad sensitivity and change your SSH password on the TV. Faster swipes now move farther, and phone typing handles delayed search fields. [Phone Remote guide](docs/PHONE-REMOTE.md) · [All versions](https://rltv.rishabhslab.in/releases/)
 
-Running 1.5.0 or later? Choose **Settings → Software Updates → Stable** and check for **1.6.1**. Install the signed update and restart. **Restore** lets you return to your previous snapshot.
+Running 1.5.0 or later? Choose **Settings → Software Updates → Stable** and check for **1.6.2**. Install the signed update and restart. **Restore** lets you return to your previous snapshot.
 
-For a new installation, use the 1.6.1 installer and try the live USB session first. On the disk confirmation screen, press Right or Down to select Install, then Enter or OK. The Y shortcut is disabled. **Back up the target disk before installing. The installer can erase it.** The ISO excludes Widevine, so some services with protected content may be unavailable.
+For a new installation, use the 1.6.2 installer and try the live USB session first. On the disk confirmation screen, press Right or Down to select Install, then Enter or OK. The Y shortcut is disabled. **Back up the target disk before installing. The installer can erase it.** The ISO excludes Widevine, so some services with protected content may be unavailable.
 
 Version 1.6 adds Screen Mirroring, native Jellyfin playback, Home app ordering, fullscreen controls, improved remote navigation, optional menu sounds, a new pointer, Google Search and release notes in Settings.
 

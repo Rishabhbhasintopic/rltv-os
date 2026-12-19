@@ -29,7 +29,7 @@ function date(value?: string | null) {
 }
 
 const size = (bytes?: number) => bytes ? (bytes / 1048576).toFixed(1) + " MB" : "";
-const version = (v?: string | null) => v?.replace(/-beta\.?/i, " Beta ") || "";
+const version = (v?: string | null) => v?.replace(/-alpha\.?/i, " Alpha ").replace(/-beta\.?/i, " Beta ") || "";
 
 // Page at real line breaks using the TV's font size. Long notes never
 // depend on a nested scroll region that a remote cannot enter.

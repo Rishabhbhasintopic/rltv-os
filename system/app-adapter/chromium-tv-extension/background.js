@@ -178,5 +178,16 @@ async function deliverPhoneEdit(ticket) {
   const target = await chrome.tabs.sendMessage(tab.id, {type: "PHONE_FOCUS", ticket});
   if (!target?.ready) return;
   const result = await fetch(BACKEND + "/api/connectivity/edit/" + ticket, {method:"POST", cache:"no-store"});
-  if (result.ok) await chrome.tabs.sendMessage(tab.id, {type:"PHONE_TYPE", ticket, edit:await result.json()});
+  if (!result.ok) return;
+  const {receipt, ...edit} = await result.json();
+  let applied = false;
+  try {
+    const reply = await chrome.tabs.sendMessage(tab.id, {type:"PHONE_TYPE", ticket, edit});
+    applied = reply?.applied === true;
+  } finally {
+    await fetch(BACKEND + "/api/connectivity/edit/" + ticket + "/result", {
+      method:"POST", cache:"no-store", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({receipt, applied})
+    });
+  }
 }

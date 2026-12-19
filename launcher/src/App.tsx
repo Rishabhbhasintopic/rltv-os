@@ -809,7 +809,8 @@ export const App: React.FC = () => {
   );
 
   const closeOsk = useCallback(() => {
-    setOskState((prev) => ({ ...prev, visible: false }));
+    setOskState((prev) => ({ ...prev, visible: false, initialValue: "",
+      onCommit: prev.fieldType === "ssh-password" ? () => {} : prev.onCommit }));
     setTimeout(() => {
       navRef.current.popScope("osk");
       syncFocus(navRef.current.getCurrentFocusId());
@@ -1833,6 +1834,22 @@ export const App: React.FC = () => {
               onToggleSounds={toggleSounds}
               onToggleMute={handleToggleMute}
               onRefreshTelemetry={refreshTelemetry}
+              onSshPassword={(needsCurrent, save) => {
+                const next = (label: string, onCommit: (v: string) => void) => {
+                  setOskState({visible:true, fieldType:"ssh-password", initialValue:"", label, onCommit});
+                };
+                const start = (current: string) => ({
+                  fieldType: "ssh-password" as const, initialValue: "", label: "New SSH password · 10–128 characters, no colons",
+                  onCommit: (password: string) => next("Confirm new SSH password", confirm => {
+                    closeOsk();
+                    save(current, password, confirm);
+                  })
+                });
+                if (needsCurrent) {
+                  openOsk({fieldType:"ssh-password", initialValue:"", label:"Current SSH password",
+                    onCommit: current => setOskState({...start(current), visible:true})});
+                } else openOsk(start(""));
+              }}
               onOpenPasswordKeyboard={(ssid, onSubmit) =>
                 openOsk({
                   label: `Wi-Fi Password — ${ssid}`,
@@ -1966,6 +1983,7 @@ export const App: React.FC = () => {
 
       {/* Frosted On-Screen Keyboard */}
       <OnScreenKeyboard
+        key={oskState.fieldType === "ssh-password" ? String(oskState.visible) + oskState.label : "standard"}
         visible={oskState.visible}
         label={oskState.label}
         fieldType={oskState.fieldType}

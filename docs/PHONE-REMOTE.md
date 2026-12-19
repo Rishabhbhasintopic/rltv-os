@@ -1,6 +1,6 @@
 # RLTV OS phone remote
 
-The Dynamic Remote Capsule is available in **1.6.1 Stable**. In **Settings → Software Updates**, select **Stable**, check for updates, install 1.6.1 and restart. Refresh the remote page on your phone. To undo the update, select **Restore** for the previous snapshot and restart.
+The Dynamic Remote Capsule is available in **1.6.2 Stable**. In **Settings → Software Updates**, select **Stable**, check for updates, install 1.6.2 and restart. Refresh the remote page on your phone. To undo the update, select **Restore** for the previous snapshot and restart.
 
 ## Pair a phone
 
@@ -45,3 +45,9 @@ Use only a trusted LAN. The phone page uses local HTTP. Avoid sending passwords 
 The phone saves its own key in browser storage. The TV remembers up to 16 phones. If the TV address changes or the browser clears site data, scan again. A phone that already has the remote open can also use the manual PIN from Connectivity.
 
 To revoke saved phones and change the PIN, choose **Settings → Connectivity → Disconnect all phones & change PIN** and press OK again within six seconds. This also disconnects the current remote. Scan the new code on Home to reconnect.
+
+## Trackpad speed and search in 1.6.2
+
+Refresh the paired remote in your phone browser. In Trackpad, tap the speed badge in the top-right corner to adjust sensitivity from 0.4× to 2.0×. Reset returns to 1.0×. Each browser remembers its own preference. The slider affects pointer movement only. Slow movement is for precision and quick swipes cross more of the display.
+
+Select a search box on the TV before pressing Send. The launcher and Chromium extension acknowledge delivery after applying the edit. If focus changes during delivery, check the TV before retrying. Close the keyboard, refocus with the trackpad and reopen Keyboard. Unsent text stays in memory until you send it, reload, or disconnect. A lost network reply can leave a draft even when the TV received the text. Native Kodi and Jellyfin use virtual keyboard events and cannot confirm the contents of a field.

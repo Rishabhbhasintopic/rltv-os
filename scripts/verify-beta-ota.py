@@ -39,7 +39,8 @@ def run(base: Path, previous: str, tmp: Path):
     version_file = tv / "etc/rltv/version"
     version_file.parent.mkdir(exist_ok=True, parents=True)
     version_file.write_text(previous + "\n")
-    for rel in ("home/rltv/.config/profile", "etc/rltv/ota.conf", "var/lib/rltv/preferences",
+    for rel in ("etc/shadow", "etc/rltv/ssh-setup-required", "home/rltv/.ssh/authorized_keys",
+                "home/rltv/.config/profile", "etc/rltv/ota.conf", "var/lib/rltv/preferences",
                 "home/rltv/.local/share/rltv/jellyfin/session.json",
                 "home/rltv/.local/share/rltv/jellyfin-desktop/.config/preferences"):
         sentinel = tv / rel

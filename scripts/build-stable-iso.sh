@@ -54,7 +54,7 @@ fi
 chown -R root:root "$build/overlay"
 chmod -R a+rX,go-w "$build/overlay"
 chmod 440 "$build/overlay/etc/sudoers.d/rltv-ota"
-cp -a "$build/overlay/." "$root/"
+cp -af "$build/overlay/." "$root/"
 cp "$root/etc/rltv/os-release" "$root/etc/os-release"
 cp -a "$root/etc/skel/.kodi/userdata/." "$root/home/rltv/.kodi/userdata/"
 chown -R 1001:1001 "$root/home/rltv/.kodi"

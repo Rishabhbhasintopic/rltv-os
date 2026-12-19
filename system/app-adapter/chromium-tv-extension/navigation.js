@@ -21,6 +21,9 @@ globalThis.createRLTVNavigation = function ({ keyboard, home }) {
     prime ? 'header,nav,[data-testid=pv-navigation-bar]' : 'header,[data-testid=global-nav-bar]';
   const searchButton = '.searchTab,[data-uia="search-box-launcher"],[data-testid=pv-nav-search-dropdown-trigger]';
   const searchInput = '.searchInput input,input[type=search],input[data-uia="search-box-input"],[data-testid=pv-nav-search-dropdown] input[name=phrase],input[name=phrase]';
+  const phoneSearchInput = searchInput + ',input[data-testid="search-input"],input[role=searchbox],input[id*="search" i],' +
+    'input[name=q],textarea[name=q],input[name=search],input[placeholder*="search" i],' +
+    'input[aria-label*="search" i],[role=search] input,form[action*="/search"] input';
   const account = '.account-dropdown-button,[data-uia="account-dropdown-button"],.notifications-menu .notifications';
   const profile = '.profile-link,[data-uia="profile-gate-container"] .profile a';
   const poster = '.slider-refocus,.title-card-container,.title-card,[data-uia="title-card"]';
@@ -107,6 +110,50 @@ globalThis.createRLTVNavigation = function ({ keyboard, home }) {
     return found.at(-1) || document;
   }
 
+  function visibleEditor(el) {
+    if (document.getElementById("rltv-standby") || !usable(el) || !onScreen(el) || fieldClipped(el) || el.readOnly ||
+        el.checkVisibility?.({opacityProperty:true}) === false) return false;
+    const layer = activeLayer();
+    // A combobox can own its suggestions without being inside the listbox.
+    return layer === document || layer.contains(el) ||
+      (layer.matches("[role=listbox]") && layer.id && el.getAttribute("aria-controls") === layer.id);
+  }
+
+  // D-pad focus is visual until OK. Send is also an explicit request to edit,
+  // but only the selected search box may acquire focus on the phone's behalf.
+  let interaction = 0;
+  async function focusPhoneSearch() {
+    if (nativePage() || document.hidden || !document.hasFocus() || document.getElementById("rltv-standby")) return null;
+    const start = location.href;
+    const generation = interaction;
+    const trigger = current;
+    if (!openingSearch && (netflix || prime) && current?.matches(searchButton) &&
+        current.classList.contains(focusClass) && (current === document.activeElement || document.activeElement === document.body) &&
+        visibleEditor(current) && current.getAttribute("aria-expanded") !== "true") {
+      activate();
+    }
+    // Reuse the normal delayed Prime/Netflix dropdown handling. Never click a
+    // second time while OK is already opening it, or wait indefinitely.
+    const deadline = performance.now() + 700;
+    while (openingSearch && performance.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      if (generation !== interaction || document.hidden || !document.hasFocus() || location.href !== start ||
+          (current !== trigger && !current?.matches(searchInput))) return null;
+    }
+    if (openingSearch || !current?.classList.contains(focusClass) || !visibleEditor(current)) return null;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== current && !current.contains(active)) return null;
+    const searchPage = (music || catalog) && /^\/search(?:\/|$)/i.test(location.pathname);
+    const fields = current.matches(phoneSearchInput) || (searchPage && current.matches(text))
+      ? [current] : [...current.querySelectorAll(phoneSearchInput)];
+    const eligible = fields.filter(el => (el instanceof HTMLTextAreaElement ||
+      (el instanceof HTMLInputElement && /^(text|search)$/.test(el.type))) && visibleEditor(el));
+    if (eligible.length !== 1) return null;
+    const field = eligible[0];
+    field.focus({preventScroll:true});
+    return field;
+  }
+
   function fieldClipped(el) {
     // A collapsed sign-in step can leave full-sized inputs in a zero-height box.
     for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
@@ -176,6 +223,10 @@ globalThis.createRLTVNavigation = function ({ keyboard, home }) {
   }
   const listeners = new AbortController();
   const { signal } = listeners;
+  const noteInteraction = () => { interaction++; };
+  for (const event of ["pointerdown", "keydown", "pagehide"]) {
+    window.addEventListener(event, noteInteraction, {capture:true, signal});
+  }
   function onLayout(event) {
     invalidate();
     // Lazy artwork, a resize or the site's own focus handler can snap a
@@ -978,5 +1029,5 @@ globalThis.createRLTVNavigation = function ({ keyboard, home }) {
     listeners.abort();
   }
 
-  return {handleKey, clear, activeLayer, destroy};
+  return {handleKey, clear, activeLayer, visibleEditor, focusPhoneSearch, destroy};
 };

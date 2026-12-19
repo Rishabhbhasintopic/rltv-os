@@ -114,9 +114,37 @@ def test_phone_edit_is_bound_to_current_tv_and_never_broadcast_as_text(monkeypat
                 assert (await client.post(target)).status == 403
                 origin = {"Origin":str(client.make_url("/")).rstrip("/"), "Sec-Fetch-Site":"same-origin"}
                 response = await client.post(target, headers=origin)
-                assert (await response.json())["text"] == text["text"]
+                claim = await response.json()
+                assert claim["text"] == text["text"]
+                assert not sender.done()
+                assert (await client.post(target, headers=origin)).status == 410
+                ack = {"receipt":claim["receipt"], "applied":True}
+                assert (await client.post(target+"/result", json=ack)).status == 403
+                assert (await client.post(target+"/result", headers=origin, json=dict(ack, receipt="wrong"))).status == 403
+                assert not sender.done()
+                assert (await client.post(target+"/result", headers=origin, json=ack)).status == 200
                 assert (await sender).status == 200
                 assert (await client.post(target, headers=origin)).status == 404
+                assert (await client.post(target+"/result", headers=origin, json=ack)).status == 404
+                # Receiving the text does not mean the field retained focus.
+                sender = asyncio.ensure_future(client.post(path, headers=headers, json=text))
+                target = "/api/connectivity/edit/" + (await ws.receive_json(timeout=2))["ticket"]
+                claim = await (await client.post(target, headers=origin)).json()
+                lost = {"receipt":claim["receipt"], "applied":False}
+                assert (await client.post(target+"/result", headers=origin, json=lost)).status == 200
+                assert (await sender).status == 409
+                # An unclaimed edit is safe to retry. After a claim the TV may
+                # have received the text even if its acknowledgement was lost.
+                for claimed in (False, True):
+                    sender = asyncio.ensure_future(client.post(path, headers=headers, json=text))
+                    target = "/api/connectivity/edit/" + (await ws.receive_json(timeout=2))["ticket"]
+                    if claimed:
+                        assert (await client.post(target, headers=origin)).status == 200
+                    response = await sender
+                    assert response.status == 409
+                    message = (await response.json())["message"]
+                    assert ("No confirmation" if claimed else "Highlight Search") in message
+                    assert (await client.post(target, headers=origin)).status == 404
             monkeypatch.setattr(manager, "is_supervisor_active", lambda: None)
             assert (await client.post(path, headers=headers, json=mouse)).status == 503
 

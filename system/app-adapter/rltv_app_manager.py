@@ -37,6 +37,7 @@ sys.path.insert(0, str(ROOT_DIR / "system" / "keyboard-service"))
 from rltv_input_daemon import RemoteControlManager
 from rltv_keyboard_daemon import KodiRemote, SystemOnScreenKeyboardService
 from rltv_auth_diagnostics import AuthDiagnosticsManager, atomic_write_json
+import rltv_audio_profiles as audio_profiles
 from rltv_remote_access import RemoteAccessManager
 from rltv_hardware_control import TVHardwareController, evaluate_night_schedule
 from rltv_v11_routes import register_v11_subsystems
@@ -718,7 +719,34 @@ class UniversalAppAdapterManager:
                 return str(s.get("description") or s.get("name") or "")
         return str(sinks[0]["description"]) if sinks else ""
 
+    def audio_profiles(self):
+        if not shutil.which("pactl"):
+            return []
+        env = _audio_env()
+        return audio_profiles.read_profiles(lambda args: _run_cmd(args, env=env))
+
+    def list_audio_outputs(self):
+        return audio_profiles.choices(self.list_audio_sinks(), self.audio_profiles())
+
     def set_audio_sink(self, sink_id: str) -> Dict[str, object]:
+        live = self.list_audio_sinks()
+        if any(s["id"] == sink_id for s in live):
+            result = self._select_live_sink(sink_id)
+        else:
+            env = _audio_env()
+            def execute(*args):
+                try:
+                    return subprocess.run(_audio_cmd(["pactl", *args], env), env=env, capture_output=True,
+                                          timeout=2.5, check=False).returncode == 0
+                except (OSError, subprocess.TimeoutExpired):
+                    return False
+            previous = next((s["id"] for s in live if s.get("active")), "")
+            result = audio_profiles.switch_profile(sink_id, self.audio_profiles(), previous, execute,
+                                                   self.list_audio_sinks, self._select_live_sink)
+        result["sinks"] = self.list_audio_outputs()
+        return result
+
+    def _select_live_sink(self, sink_id: str) -> Dict[str, object]:
         sink_id = (sink_id or "").strip()
         if not sink_id:
             return {"ok": False, "message": "No audio output specified."}
@@ -1061,7 +1089,7 @@ class UniversalAppAdapterManager:
         return {"ok": True, "bindings": self.custom_bindings}
 
     def cycle_next_audio_sink(self) -> Dict[str, object]:
-        sinks = self.list_audio_sinks()
+        sinks = self.list_audio_outputs()
         if not sinks:
             return {"ok": False, "message": "No audio outputs available"}
         active_idx = 0
@@ -1263,6 +1291,18 @@ class UniversalAppAdapterManager:
 
 @web.middleware
 async def cors_middleware(request: web.Request, handler):
+    # A browser tab on the TV is also loopback. Only the actual launcher
+    # origin can read or change SSH settings, even via a cross-site form.
+    if request.path.startswith("/api/remote-access/"):
+        if request.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+            raise web.HTTPForbidden()
+        if request.method != "GET" and (
+                request.method != "POST" or request.content_type != "application/json" or
+                request.host != "127.0.0.1:8765" or
+                request.headers.get("Origin") != "http://127.0.0.1:8765" or
+                request.headers.get("Sec-Fetch-Site") != "same-origin"):
+            raise web.HTTPForbidden()
+        return await handler(request)
     if request.method == "OPTIONS":
         resp = web.Response(status=204)
     else:
@@ -1391,7 +1431,7 @@ def create_app() -> web.Application:
         return web.json_response({**res, "composited": composited})
 
     async def handle_audio_sinks(request: web.Request) -> web.Response:
-        sinks = await manager.io.probe("sinks", manager.list_audio_sinks)
+        sinks = await manager.io.probe("outputs", manager.list_audio_outputs)
         active = next((s for s in sinks if s.get("active")), sinks[0] if sinks else {})
         return web.json_response({
             "sinks": sinks,
@@ -1822,8 +1862,24 @@ def create_app() -> web.Application:
     async def handle_remote_access_control(request: web.Request) -> web.Response:
         body = await request.json()
         action = str(body.get("action", "")).strip().lower()
-        res = await asyncio.to_thread(manager.remote_access.control_service, action)
+        res = await manager.io.change(manager.remote_access.control_service, action)
         return web.json_response(res)
+
+    password_lock = asyncio.Lock()
+
+    async def handle_ssh_password(request: web.Request) -> web.Response:
+        if password_lock.locked():
+            return web.json_response({"ok": False, "message": "A password change is in progress."}, status=409)
+        async with password_lock:
+            try:
+                body = await request.json()
+                if not isinstance(body, dict):
+                    raise ValueError()
+            except (ValueError, UnicodeError):
+                return web.json_response({"ok": False, "message": "Invalid request."}, status=400)
+            result = await manager.io.change(manager.remote_access.change_password,
+                                             body.get("current", ""), body.get("password"), body.get("confirm"))
+            return web.json_response(result)
 
     async def _proxy_ota(method: str, path: str, payload=None, timeout_s: float = 15.0) -> web.Response:
         url = f"{manager.ota_daemon_url}{path}"
@@ -1896,6 +1952,7 @@ def create_app() -> web.Application:
 
     app.router.add_get("/api/auth/logs", handle_auth_logs)
     app.router.add_get("/api/remote-access/status", handle_remote_access_status)
+    app.router.add_post("/api/remote-access/password", handle_ssh_password)
     app.router.add_post("/api/remote-access/control", handle_remote_access_control)
     app.router.add_get("/api/ota/status", handle_ota_status)
     app.router.add_post("/api/ota/check", handle_ota_check)

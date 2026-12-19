@@ -22,9 +22,10 @@ def test_calamares_three_step_installer_config():
     assert users["presets"]["loginName"]["value"] == "rltv"
 
 def test_bootable_iso_artifact_and_checksum():
-    iso_path = ROOT / "dist" / "RL-TV-OS-1.0.0-amd64.iso"
-    sha_path = ROOT / "dist" / "RL-TV-OS-1.0.0-amd64.iso.sha256"
-    assert iso_path.exists(), "Bootable ISO must exist at dist/RL-TV-OS-1.0.0-amd64.iso"
+    version = (ROOT / "system/configuration/version").read_text().strip()
+    iso_path = ROOT / "dist" / version / f"RL-TV-OS-{version}-amd64.iso"
+    sha_path = iso_path.with_suffix(".iso.sha256")
+    assert iso_path.exists(), f"Build the {version} installer first"
     assert iso_path.stat().st_size > 200 * 1024 * 1024, "ISO must be > 200 MB"
     assert sha_path.exists(), "SHA256 checksum file must exist"
 

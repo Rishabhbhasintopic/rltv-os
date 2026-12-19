@@ -245,8 +245,11 @@ export interface PerformanceSnapshot {
 }
 
 export const v11Bridge = {
+  finishPhoneEdit: (ticket: string, receipt: string, applied: boolean) =>
+    reqJson("/api/connectivity/edit/" + encodeURIComponent(ticket) + "/result",
+      { method: "POST", body: JSON.stringify({receipt, applied}) }, null),
   takePhoneEdit: (ticket: string) =>
-    reqJson<{op: "insert" | "backspace" | "enter"; text: string} | null>(
+    reqJson<{op: "insert" | "backspace" | "enter"; text: string; receipt: string} | null>(
       "/api/connectivity/edit/" + encodeURIComponent(ticket), {method: "POST"}, null),
   disconnectPhone: (id: string) => reqJson<{ok: boolean} | null>(
     "/api/connectivity/phone/disconnect", { method: "POST", body: JSON.stringify({id}) }, null

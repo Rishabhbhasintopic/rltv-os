@@ -136,6 +136,7 @@ interface SettingsScreenProps {
   onToggleSounds: () => void;
   onToggleMute: () => void;
   onRefreshTelemetry: () => void;
+  onSshPassword: (needsCurrent: boolean, save: (current: string, password: string, confirm: string) => void) => void;
   onOpenPasswordKeyboard: (ssid: string, onSubmit: (password: string) => void) => void;
   homeConfig?: HomeConfig;
   websites?: CustomWebsite[];
@@ -217,6 +218,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onToggleSounds,
   onRefreshTelemetry,
   onOpenPasswordKeyboard,
+  onSshPassword,
   homeConfig = DEFAULT_HOME_CONFIG,
   websites = [],
   onSaveHomeConfig = () => {},
@@ -360,6 +362,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     setLoadingRemoteAccess(false);
   }, []);
 
+  const changePassword = () => {
+    if (!remoteAccess || loadingRemoteAccess) return;
+    setRemoteAccessMsg("");
+    onSshPassword(remoteAccess.passwordMode === "change", async (current, password, confirm) => {
+      setLoadingRemoteAccess(true);
+      const result = await systemBridge.changeSshPassword(current, password, confirm);
+      setRemoteAccessMsg(result.message);
+      await refreshRemoteAccess();
+    });
+  };
+
   const handleControlSsh = useCallback(async (action: "enable" | "disable" | "restart") => {
     setLoadingRemoteAccess(true);
     setRemoteAccessMsg("");
@@ -431,10 +444,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   }, [capturingKey]);
 
   useEffect(() => {
-    if (Array.isArray(telemetry.audioSinks) && telemetry.audioSinks.length > 0) {
+    if (category !== "audio" && Array.isArray(telemetry.audioSinks) && telemetry.audioSinks.length > 0) {
       setAudioSinks(telemetry.audioSinks);
     }
-  }, [telemetry.audioSinks]);
+  }, [category, telemetry.audioSinks]);
 
   const runWifiScan = useCallback(async () => {
     setScanningWifi(true);
@@ -486,6 +499,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   const handleSelectSink = async (sink: AudioSinkItem) => {
+    if (loadingSinks || sink.active) return;
+    setLoadingSinks(true);
     setAudioStatusMsg(`Switching output to ${sink.description}...`);
     const res = await systemBridge.selectAudioSink(sink.id);
     if (res.sinks && res.sinks.length > 0) {
@@ -493,6 +508,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     } else {
       await refreshAudioSinks();
     }
+    setLoadingSinks(false);
     setAudioStatusMsg(res.message || (res.ok ? `Active output: ${sink.description}` : "Switch failed"));
     onRefreshTelemetry();
   };
@@ -1239,7 +1255,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     Audio Output Source
                   </div>
                   <div className={`text-xs ${subCls}`}>
-                    Switch between HDMI, built-in speakers, USB, or Bluetooth outputs.
+                    Choose your TV or speakers. Turn on the TV and refresh if HDMI is missing.
                   </div>
                 </div>
                 <button
@@ -1281,7 +1297,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       data-testid={`audio-sink-${idx}`}
                       data-focus-id={`audio-sink-${idx}`}
                       data-focus-scope="root"
-                      data-focus-row={idx + 7}
+                      data-focus-row={idx + 4}
+                      aria-pressed={sink.active}
                       data-focus-col={1}
                       onClick={() => handleSelectSink(sink)}
                       className={`w-full px-5 py-3.5 rounded-2xl border flex items-center justify-between text-left tv-spring ${
@@ -1289,7 +1306,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <Speaker className="w-4 h-4 shrink-0 opacity-80" />
+                        {sink.type === "hdmi" ? <Monitor className="w-5 h-5 shrink-0" /> : <Speaker className="w-5 h-5 shrink-0" />}
                         <div className="min-w-0">
                           <div className="font-semibold text-sm truncate">{sink.description}</div>
                           <div className="text-xs opacity-65 uppercase tracking-wider">{sink.type}</div>
@@ -1972,6 +1989,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   </button>
                 </div>
 
+                <button type="button" data-testid="ssh-password" data-focus-id="ssh-password"
+                  data-focus-scope="root" data-focus-row={7} data-focus-col={1}
+                  onClick={changePassword} disabled={loadingRemoteAccess || !remoteAccess || remoteAccess.passwordMode === "unavailable"}
+                  className={`w-full rounded-2xl border px-5 py-4 flex items-center gap-4 text-left tv-spring ${tileBg}`}>
+                  <ShieldCheck className="w-6 h-6 shrink-0" />
+                  <span>
+                    <strong className="block">{remoteAccess?.passwordMode === "change" ? "Change SSH password" : "Set SSH password"}</strong>
+                    <span className="block text-sm mt-1 opacity-80">
+                      {remoteAccess?.passwordMode === "initial" ? "Set a personal password first, then choose Enable SSH." :
+                        "Use the TV keyboard. This account has administrator access."}
+                    </span>
+                  </span>
+                </button>
                 {remoteAccessMsg && (
                   <div className={`px-4 py-2.5 rounded-2xl text-xs font-medium ${activePill}`}>
                     {remoteAccessMsg}

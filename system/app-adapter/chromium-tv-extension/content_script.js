@@ -19,6 +19,7 @@
   }
 
   let activeInputEl = null;
+  let focusingForPhone = false;
   let oskOpen = false;
   let forwardedSubmit = null;
   let oskRow = 0;
@@ -228,6 +229,8 @@
         btn.type = "button";
         btn.className = "rltv-osk-key" + (rIdx === oskRow && cIdx === oskCol ? " focused" : "");
         btn.textContent = keyLabel;
+        // A mouse click on the TV keyboard must leave the caret in the field.
+        btn.addEventListener("mousedown", event => event.preventDefault());
         btn.addEventListener("click", () => triggerOskKey(keyLabel));
         rowDiv.appendChild(btn);
       });
@@ -257,13 +260,13 @@
     isOpen: () => oskOpen
   };
 
-  function setNativeValue(el, val) {
+  function setNativeValue(el, val, edit = null) {
     if (!el) return;
     const proto = Object.getPrototypeOf(el);
     const desc = Object.getOwnPropertyDescriptor(proto, "value") || Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
     if (desc && desc.set) desc.set.call(el, val);
     else el.value = val;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(edit ? new InputEvent("input", edit) : new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
@@ -319,6 +322,7 @@
       const type = (t.type || "text").toLowerCase();
       if (!["checkbox", "radio", "button", "submit", "range", "hidden"].includes(type)) {
         activeInputEl = t;
+        if (focusingForPhone) return;
         if (!/(^|\.)youtube\.com$/i.test(location.hostname) || !location.pathname.startsWith("/tv")) showOsk(t);
       }
     }
@@ -327,7 +331,7 @@
   const navigation = globalThis.createRLTVNavigation({
     keyboard(el) {
       el.focus({preventScroll:true});
-      if (!oskOpen) showOsk(el);
+      if (!oskOpen && !focusingForPhone) showOsk(el);
     },
     home() { executeCustomTask("system:home"); }
   });
@@ -457,36 +461,89 @@
       }
     });
     let phoneTarget;
+    function focusedEditor() {
+      if (document.hidden || !document.hasFocus()) return null;
+      let field = document.activeElement;
+      while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+      if (!field?.isConnected || field.disabled || field.readOnly || !field.getClientRects().length) return null;
+      const editable = field instanceof HTMLTextAreaElement || field.isContentEditable ||
+        (field instanceof HTMLInputElement && /^(text|search|email|tel|url|password|number)$/.test(field.type));
+      return editable && navigation.visibleEditor(field) ? field : null;
+    }
+    // Leanback has a virtual keyboard. Use RLTV's existing YouTube search
+    // route only while the TV is already displaying that search page.
+    function youtubeSearch() {
+      return location.origin === "https://www.youtube.com" && /^\/tv\/?$/.test(location.pathname) &&
+        /^#\/?search(?:[?/]|$)/.test(location.hash) && !document.hidden && document.hasFocus() &&
+        !document.getElementById("rltv-standby") && navigation.activeLayer() === document &&
+        !document.activeElement?.matches("input:not([type=search],[role=searchbox]),textarea,[contenteditable]");
+    }
+    async function preparePhoneSearch(ticket) {
+      focusingForPhone = true;
+      try {
+        const field = await navigation.focusPhoneSearch();
+        if (!field || field !== focusedEditor()) return {ready:false};
+        phoneTarget = {field, ticket, url:location.href};
+        return {ready:true};
+      } finally {
+        focusingForPhone = false;
+      }
+    }
+    function applyPhoneEdit(field, {op, text}) {
+      if (field.isContentEditable) {
+        return document.execCommand(op === "backspace" ? "delete" : op === "enter" ? "insertParagraph" : "insertText", false, text);
+      }
+      if (op === "enter") {
+        activeInputEl = field;
+        triggerOskKey("ENTER");
+        return true;
+      }
+      let start = field.selectionStart ?? field.value.length;
+      const end = field.selectionEnd ?? start;
+      if (op === "backspace" && start === end) start -= Array.from(field.value.slice(0,start)).pop()?.length || 0;
+      const insert = op === "insert" ? text : "";
+      const next = field.value.slice(0,start) + insert + field.value.slice(end);
+      if (field.maxLength >= 0 && next.length > field.maxLength) return false;
+      const edit = {bubbles:true, composed:true, inputType:op === "insert" ? "insertText" : "deleteContentBackward",
+                    data:op === "insert" ? text : null};
+      const previous = field.value;
+      if (!field.dispatchEvent(new InputEvent("beforeinput", {...edit, cancelable:true})) ||
+          field !== focusedEditor() || field.value !== previous) return false;
+      setNativeValue(field, next, edit);
+      // Search suggestions may open over the field in response to input.
+      // Acknowledge the actual write, even if the list took focus afterwards.
+      if (field.value !== next) return false;
+      if (field === focusedEditor() && field.selectionStart !== null) {
+        field.setSelectionRange(start+insert.length,start+insert.length);
+      }
+      if (oskOpen) renderOskKeys();
+      return true;
+    }
     chrome.runtime.onMessage.addListener((msg, sender, respond) => {
       if (msg?.type === "PHONE_FOCUS") {
-        const field = document.activeElement;
-        const ready = !document.hidden && document.hasFocus() && field && !field.readOnly && !field.disabled &&
-          (field.matches('textarea,input:is([type=text],[type=search],[type=email],[type=tel],[type=url],[type=password],[type=number],:not([type]))') || field.isContentEditable);
-        phoneTarget = ready ? {field, ticket:msg.ticket} : null;
-        respond({ready:!!ready});
-        return;
+        const field = focusedEditor();
+        phoneTarget = null;
+        if (field || youtubeSearch()) {
+          phoneTarget = {field, ticket:msg.ticket, url:location.href};
+          respond({ready:true});
+          return;
+        }
+        preparePhoneSearch(msg.ticket).then(respond, () => respond({ready:false}));
+        return true;
       }
       if (msg?.type === "PHONE_TYPE") {
-        const field = phoneTarget?.field;
-        if (!field || msg.ticket !== phoneTarget.ticket || document.hidden || !document.hasFocus() ||
-            field !== document.activeElement || field.disabled || field.readOnly) return;
+        const target = phoneTarget;
+        if (!target || msg.ticket !== target.ticket) return respond({applied:false});
         phoneTarget = null;
-        const {op, text} = msg.edit;
-        if (field.isContentEditable) {
-          document.execCommand(op === "backspace" ? "delete" : op === "enter" ? "insertParagraph" : "insertText", false, text);
-        } else if (op === "enter") {
-          activeInputEl = field;
-          triggerOskKey("ENTER");
-        } else {
-          let start = field.selectionStart ?? field.value.length;
-          const end = field.selectionEnd ?? start;
-          if (op === "backspace" && start === end) start -= Array.from(field.value.slice(0,start)).pop()?.length || 0;
-          const insert = op === "insert" ? text : "";
-          const next = field.value.slice(0,start) + insert + field.value.slice(end);
-          setNativeValue(field, field.maxLength < 0 ? next : next.slice(0,field.maxLength));
-          if (field.selectionStart !== null) field.setSelectionRange(start+insert.length,start+insert.length);
-          if (oskOpen) renderOskKeys();
+        if (target.url !== location.href) return respond({applied:false});
+        if (!target.field) {
+          if (!youtubeSearch() || focusedEditor() || msg.edit.op !== "insert") return respond({applied:false});
+          location.hash = "/search?q=" + encodeURIComponent(msg.edit.text);
+          respond({applied:true});
+          return;
         }
+        const applied = target.field === focusedEditor() && applyPhoneEdit(target.field, msg.edit);
+        respond({applied});
         return;
       }
       if (!msg || !msg.type) return;

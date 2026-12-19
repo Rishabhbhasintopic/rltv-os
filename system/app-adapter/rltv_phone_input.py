@@ -3,8 +3,18 @@ import asyncio
 import secrets
 import string
 import time
+from dataclasses import dataclass
 
 from aiohttp import web
+
+
+@dataclass
+class PhoneEdit:
+    app: str
+    edit: dict
+    applied: asyncio.Future
+    origin: str = ""
+    receipt: str = ""
 
 
 class TVInput:
@@ -130,27 +140,50 @@ class TVInput:
         # notification carries a random handle, never the user's typed text.
         origin = request.headers.get("Origin", "")
         entry = self.pending.get(request.match_info["ticket"])
-        if not entry or entry[0] != self.manager.get_active_supervised_app():
+        if not entry or entry.app != self.manager.get_active_supervised_app():
             raise web.HTTPNotFound()
-        app, edit, ready = entry
-        if app == "launcher":
+        if entry.app == "launcher":
             if origin != request.scheme + "://" + request.host or request.headers.get("Sec-Fetch-Site") != "same-origin":
                 raise web.HTTPForbidden()
         elif not origin.startswith("chrome-extension://"):
             raise web.HTTPForbidden()
-        if ready.done():
+        if entry.receipt or entry.applied.done():
             raise web.HTTPGone()
-        ready.set_result(True)
-        return web.json_response(edit, headers={"Cache-Control": "no-store"})
+        entry.origin = origin
+        entry.receipt = secrets.token_urlsafe(24)
+        return web.json_response({**entry.edit, "receipt": entry.receipt},
+                                 headers={"Cache-Control": "no-store"})
+
+    async def finish_edit(self, request):
+        # Only the consumer that claimed this edit can confirm delivery.
+        entry = self.pending.get(request.match_info["ticket"])
+        if not entry or not entry.receipt or entry.applied.done():
+            raise web.HTTPNotFound()
+        if request.headers.get("Origin") != entry.origin:
+            raise web.HTTPForbidden()
+        result = await request.json()
+        if not isinstance(result, dict) or result.get("receipt") != entry.receipt:
+            raise web.HTTPForbidden()
+        if entry.applied.done():
+            raise web.HTTPGone()
+        entry.applied.set_result(result.get("applied") is True and
+                                 entry.app == self.manager.get_active_supervised_app())
+        return web.json_response({"ok": True})
 
     async def _edit(self, app, op, text):
         ticket = secrets.token_urlsafe(24)
-        ready = asyncio.get_running_loop().create_future()
-        self.pending[ticket] = (app, {"op": op, "text": text}, ready)
+        entry = PhoneEdit(app, {"op": op, "text": text}, asyncio.get_running_loop().create_future())
+        self.pending[ticket] = entry
         try:
             await self.manager.broadcast({"type": "PHONE_EDIT", "ticket": ticket,
                                           "launcher": app == "launcher"})
-            await asyncio.wait_for(ready, 1.25)
+            return await asyncio.wait_for(entry.applied, 1.25)
+        except asyncio.TimeoutError:
+            # An unclaimed ticket never delivered any text. A lost receipt,
+            # however, might mean a retry would type the same text twice.
+            if entry.receipt:
+                raise
+            return False
         finally:
             self.pending.pop(ticket, None)
 
@@ -185,9 +218,10 @@ class TVInput:
                 elif app == "mirror":
                     return self.error("Use the keyboard on the device being mirrored.", 409)
                 else:
-                    await self._edit(app, op, text)
+                    if not await self._edit(app, op, text):
+                        return self.error("Highlight Search or select a text field on the TV, then try again.", 409)
             except asyncio.TimeoutError:
-                return self.error("Select a text field on the TV first.", 409)
+                return self.error("No confirmation. Check the TV before retrying.", 409)
             except (ImportError, OSError):
                 return self.error("TV input unavailable. Check the TV session.", 503)
         return web.json_response({"ok": True})
