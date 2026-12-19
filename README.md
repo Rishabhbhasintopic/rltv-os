@@ -12,14 +12,23 @@ For a new installation, use the 1.6.1 installer and try the live USB session fir
 
 Version 1.6 adds Screen Mirroring, native Jellyfin playback, Home app ordering, fullscreen controls, improved remote navigation, optional menu sounds, a new pointer, Google Search and release notes in Settings.
 
-## See RLTV OS in 30 seconds
+## Watch the 1.6.1 phone remote in 30 seconds
+
+[![Watch RLTV OS 1.6.1 on YouTube Shorts. A phone controls a TV with the D-pad, keyboard and trackpad.](https://rltv.rishabhslab.in/videos/share-161.jpg)](https://www.youtube.com/shorts/TavB8YGLOfo)
+
+[**Watch on YouTube Shorts**](https://www.youtube.com/shorts/TavB8YGLOfo) · [Captioned demo and pairing help](https://rltv.rishabhslab.in/watch/phone-remote/) · [Try the live USB or Proxmox VM](https://rltv.rishabhslab.in/install/)
+
+Want to help? Try the live USB on a spare PC and [tell us what worked](https://github.com/Rishabhbhasintopic/rltv-os/issues/new). Include the PC model, graphics hardware and remote. Leave pairing codes and private details out of screenshots. For code changes, [read the contribution guide](CONTRIBUTING.md), fork the repo and open a pull request.
+
+<details>
+<summary>Earlier videos · RLTV OS 1.5 Beta 2</summary>
 
 <a href="https://youtu.be/qfGC5WWodf0"><img src="https://rltv.rishabhslab.in/videos/rltv-os-1-5.jpg" alt="Play the RLTV OS 1.5 Beta 2 tour on YouTube" width="72%"></a>
 <a href="https://www.youtube.com/shorts/EuGIS0XrKm8"><img src="https://rltv.rishabhslab.in/videos/rltv-shorts.jpg" alt="Watch the vertical tour on YouTube Shorts" width="22.8%"></a>
 
 [**Watch on YouTube**](https://youtu.be/qfGC5WWodf0) · [Watch the Short](https://www.youtube.com/shorts/EuGIS0XrKm8) · [Rishabh’s Lab channel](https://www.youtube.com/@RishabhsLab) · [Try the interactive demo](https://rltv.rishabhslab.in/)
 
-Which remote or mini PC would you like us to test next? Tell us in the video comments, or [open an issue](https://github.com/Rishabhbhasintopic/rltv-os/issues) with your hardware and the steps to reproduce a problem.
+</details>
 
 ## Follow a button press
 
