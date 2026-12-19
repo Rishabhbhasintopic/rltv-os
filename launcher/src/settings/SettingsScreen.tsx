@@ -1,3 +1,4 @@
+import { PhoneSettingsEntry } from "../components/PhoneRemote";
 import React, { useState, useEffect, useCallback } from "react";
 import {
   Wifi,
@@ -151,7 +152,7 @@ const CATEGORIES: { id: SettingsCategory; label: string; icon: React.ReactNode }
   { id: "audio", label: "Audio", icon: <Volume2 className="w-4 h-4" /> },
   { id: "screensaver", label: "Screensaver", icon: <Clock /> },
   { id: "network", label: "Network", icon: <Wifi className="w-4 h-4" /> },
-  { id: "remote", label: "Remote", icon: <Gamepad2 className="w-4 h-4" /> },
+  { id: "remote", label: "Remote & Accessories", icon: <Gamepad2 className="w-4 h-4" /> },
   { id: "applications", label: "Applications", icon: <LayoutGrid className="w-4 h-4" /> },
   { id: "streaming", label: "Streaming", icon: <Tv className="w-4 h-4" /> },
   { id: "connectivity", label: "Connectivity", icon: <Smartphone className="w-4 h-4" /> },
@@ -1381,6 +1382,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         {category === "remote" && (
           <div data-testid="settings-panel-remote" className="space-y-6 animate-view-fade">
+            <PhoneSettingsEntry/>
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h2 className={`text-2xl font-bold ${titleCls}`}>Remote control</h2>

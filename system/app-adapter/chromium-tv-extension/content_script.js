@@ -456,7 +456,39 @@
         }
       }
     });
-    chrome.runtime.onMessage.addListener((msg) => {
+    let phoneTarget;
+    chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+      if (msg?.type === "PHONE_FOCUS") {
+        const field = document.activeElement;
+        const ready = !document.hidden && document.hasFocus() && field && !field.readOnly && !field.disabled &&
+          (field.matches('textarea,input:is([type=text],[type=search],[type=email],[type=tel],[type=url],[type=password],[type=number],:not([type]))') || field.isContentEditable);
+        phoneTarget = ready ? {field, ticket:msg.ticket} : null;
+        respond({ready:!!ready});
+        return;
+      }
+      if (msg?.type === "PHONE_TYPE") {
+        const field = phoneTarget?.field;
+        if (!field || msg.ticket !== phoneTarget.ticket || document.hidden || !document.hasFocus() ||
+            field !== document.activeElement || field.disabled || field.readOnly) return;
+        phoneTarget = null;
+        const {op, text} = msg.edit;
+        if (field.isContentEditable) {
+          document.execCommand(op === "backspace" ? "delete" : op === "enter" ? "insertParagraph" : "insertText", false, text);
+        } else if (op === "enter") {
+          activeInputEl = field;
+          triggerOskKey("ENTER");
+        } else {
+          let start = field.selectionStart ?? field.value.length;
+          const end = field.selectionEnd ?? start;
+          if (op === "backspace" && start === end) start -= Array.from(field.value.slice(0,start)).pop()?.length || 0;
+          const insert = op === "insert" ? text : "";
+          const next = field.value.slice(0,start) + insert + field.value.slice(end);
+          setNativeValue(field, field.maxLength < 0 ? next : next.slice(0,field.maxLength));
+          if (field.selectionStart !== null) field.setSelectionRange(start+insert.length,start+insert.length);
+          if (oskOpen) renderOskKeys();
+        }
+        return;
+      }
       if (!msg || !msg.type) return;
       if (msg.type === "REMOTE_KEY" && !document.hidden) {
         const key = {UP:"ArrowUp",DOWN:"ArrowDown",LEFT:"ArrowLeft",RIGHT:"ArrowRight",OK:"Enter",

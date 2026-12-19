@@ -359,7 +359,7 @@ class UniversalAppAdapterManager:
             self.ws_clients.discard(ws)
         return composited
 
-    async def route_native_remote(self, action: str) -> Optional[bool]:
+    async def route_native_remote(self, action: str, *, phone_input=None) -> Optional[bool]:
         if self.display_key(action):
             return True
         active = self.get_active_supervised_app()
@@ -374,6 +374,10 @@ class UniversalAppAdapterManager:
                 except OSError:
                     return False
             return True
+        if phone_input is not None:
+            sent = await phone_input.navigate(active, action)
+            if sent is not None:
+                return sent
         kodi = ("kodi", "native:kodi", "jellyfin")
         if active not in kodi:
             return None

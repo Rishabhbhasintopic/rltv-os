@@ -10,6 +10,7 @@ the existing aiohttp application on 127.0.0.1:8765 (and optional LAN Companion b
 
 import asyncio
 import glob
+import ipaddress
 import json
 import logging
 import os
@@ -20,6 +21,8 @@ from typing import Any, Dict, List
 
 from aiohttp import web
 
+from rltv_phone import PhonePairing, PhonePresence
+from rltv_phone_input import TVInput
 from rltv_database import RLTVDatabase
 from rltv_website_manager import WebsiteManager, DEFAULT_WEBSITE_TEMPLATES, validate_web_url
 from rltv_app_store import RLTVAppStore
@@ -31,7 +34,15 @@ from rltv_voice_engine import VoiceAssistantEngine
 
 logger = logging.getLogger("rltv-v11")
 
+PHONE_OPTIONS = {
+    "phoneVisibility": ("automatic", "always"),
+    "phoneAppearance": ("titanium", "graphite", "contrast"),
+    "phoneSize": ("standard", "large", "extra"),
+    "phoneNotifications": (True, False),
+}
+
 DEFAULT_HOME_CONFIG: Dict[str, Any] = {
+    **{name: values[0] for name, values in PHONE_OPTIONS.items()},
     "appOrder": [],
     "sectionOrder": ["hero", "pinned", "recent", "continue_watching", "websites", "quick_bar"],
     "hiddenSections": [],
@@ -80,6 +91,16 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
     store = RLTVAppStore(db, websites)
     ha = HomeAssistantClient()
     streaming = StreamingEngine(db)
+    phones = PhonePairing(db)
+    try:
+        grace = int(os.environ.get("RLTV_PHONE_GRACE_SECONDS", "6"))
+    except ValueError:
+        grace = 6
+    presence = PhonePresence(phones, manager.broadcast, grace=max(5, min(8, grace)))
+    app.on_shutdown.append(presence.shutdown)
+    phone_input = TVInput(manager)
+    app.on_cleanup.append(phone_input.close)
+    app.router.add_post("/api/connectivity/edit/{ticket}", phone_input.take_edit)
     search_wl = WatchlistAndSearchService(db, websites, app_registry)
     perf_net = PerformanceAndNetworkService()
     voice = VoiceAssistantEngine(db)
@@ -276,6 +297,9 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
                                for item in order)
                     or len(set(order)) != len(order)):
                 return web.json_response({"ok": False, "error": "Invalid app order"}, status=400)
+        for k, options in PHONE_OPTIONS.items():
+            if k in body and (type(body[k]) is not type(options[0]) or body[k] not in options):
+                return web.json_response({"ok": False, "error": "Invalid phone preference"}, status=400)
         for k in DEFAULT_HOME_CONFIG:
             if k in body:
                 db.set_kv("home", k, body[k])
@@ -317,6 +341,9 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
             streaming.set_tv_display_name(str(body["tvDisplayName"]))
         if body.get("rotatePin"):
             streaming.rotate_companion_pin()
+            phones.revoke()
+            await presence.prune()
+            await manager.broadcast({"type": "PHONE_RESET"})
         tel = await manager.io.probe("telemetry", manager.get_telemetry)
         port = int(os.environ.get("RLTV_PORT", "8765"))
         return web.json_response({
@@ -523,22 +550,125 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
         return web.json_response({"ok": p is not None, "backupPath": str(p) if p else "", "schemaVersion": db.get_schema_version()})
 
     # Phone Companion Web Remote & YouTube/URL Caster
+    def require_launcher(request):
+        # Loopback guard also restricts this route to the launcher. Never put a
+        # reusable credential in an image or expose tickets to a third-party site.
+        if (request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin" or
+                request.headers.get("Origin", request.scheme + "://" + request.host) != request.scheme + "://" + request.host or
+                request.host.split(":")[0] not in ("127.0.0.1", "localhost")):
+            raise web.HTTPForbidden()
+
+    async def handle_phone_invite(request: web.Request) -> web.Response:
+        require_launcher(request)
+        tel = await manager.io.probe("telemetry", manager.get_telemetry)
+        host = tel.get("ipAddress") or ""
+        if phones.host != host:
+            phones.invalidate()
+            phones.host = host
+        try:
+            ip = ipaddress.IPv4Address(host)
+            if ip.is_loopback or ip.is_multicast or ip.is_unspecified or ip.is_reserved or ip.is_link_local:
+                raise ValueError
+        except ValueError:
+            return web.json_response({"ok": False, "reason": "network"})
+        bind = os.environ.get("RLTV_BIND_HOST", "0.0.0.0")
+        if (bind not in ("0.0.0.0", host) or
+                not os.access(Path(__file__).resolve().parent / "companion.html", os.R_OK)):
+            return web.json_response({"ok": False, "reason": "service"})
+        ticket, ttl = phones.invite()
+        port = int(os.environ.get("RLTV_PORT", "8765"))
+        return web.json_response({"ok": True, "ttl": ttl, "presence": presence.snapshot(),
+                                  "name": streaming.get_tv_display_name(),
+                                  "url": f"http://{host}:{port}/companion#{ticket}"})
+
+    async def handle_phone_disconnect(request):
+        require_launcher(request)
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        body = await request.json()
+        ok = isinstance(body, dict) and await presence.disconnect(body.get("id"))
+        return web.json_response({"ok": ok})
+
+    async def handle_presence(request):
+        # This socket is never subscribed to launcher events or commands.
+        # Only a same-origin, authenticated companion can register presence.
+        if request.headers.get("Origin") != request.scheme + "://" + request.host:
+            raise web.HTTPForbidden()
+        ws = web.WebSocketResponse(heartbeat=5, max_msg_size=128, timeout=2, compress=False)
+        await ws.prepare(request)
+        try:
+            msg = await ws.receive(timeout=4)
+        except asyncio.TimeoutError:
+            await ws.close(code=1013)
+            return ws
+        if msg.type != web.WSMsgType.TEXT or not phones.known(msg.data):
+            await ws.close(code=4003)
+            return ws
+        key = phones._digest(msg.data)
+        try:
+            await presence.online(key, ws)
+            await ws.send_str("ready")
+            async for _ in ws:
+                await ws.close(code=1008)
+                break
+        finally:
+            await presence.offline(key, ws)
+        return ws
+
     async def handle_companion_page(request: web.Request) -> web.Response:
         html_path = Path(__file__).resolve().parent / "companion.html"
         return web.Response(
             text=html_path.read_text(encoding="utf-8"),
             content_type="text/html",
-            headers={"Cache-Control": "no-store"},
+            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"},
         )
 
     async def handle_companion_action(request: web.Request) -> web.Response:
-        pin = request.headers.get("X-RLTV-Companion-Pin", "").strip()
-        if pin != streaming.get_companion_pin():
-            return web.json_response({"ok": False, "message": "Invalid 4-digit Companion PIN (check Settings → Connectivity)"}, status=403)
+        if request.headers.get("Origin", request.scheme + "://" + request.host) != request.scheme + "://" + request.host:
+            raise web.HTTPForbidden()
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
         body = await request.json()
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest()
         kind = str(body.get("kind", ""))
+        if kind == "pair":
+            device = phones.redeem(body.get("ticket"), request.headers.get("X-RLTV-Device", ""))
+            if not device:
+                await presence.failed()
+                return web.json_response({"ok": False, "message": "Scan the current code on Home."}, status=403)
+            await presence.pairing_started(device)
+            return web.json_response({"ok": True, "device": device, "name": streaming.get_tv_display_name()})
+        device = request.headers.get("X-RLTV-Device", "")
+        pin = request.headers.get("X-RLTV-Companion-Pin", "").strip()
+        if not phones.known(device) and not phones.pin_ok(pin, streaming.get_companion_pin):
+            if kind == "enroll" and pin:
+                await presence.failed()
+            return web.json_response({"ok": False, "message": "Scan the code on Home or check your PIN."}, status=403)
+        if kind == "enroll":
+            if not phones.known(device):
+                device = phones.enroll()
+            await presence.pairing_started(device)
+            return web.json_response({"ok": True, "device": device, "name": streaming.get_tv_display_name()})
+        if phones.known(device):
+            key = phones._digest(device)
+            if kind == "forget":
+                phones.forget(key)
+                await presence.prune()
+                return web.json_response({"ok": True})
+            if (kind in ("status", "remote", "pointer", "keyboard", "voice_command", "cast_url")
+                    and request.headers.get("X-RLTV-Presence") != "socket" and key not in presence.sockets):
+                await presence.online(key)
+        if kind in ("pointer", "keyboard"):
+            return await phone_input.handle(body)
+        if kind == "status":
+            return web.json_response({"ok": True, "name": streaming.get_tv_display_name()})
         if kind == "remote":
             action = str(body.get("action", "")).upper()
+            if action not in {"HOME", "MENU", "BACK", "LEFT", "RIGHT", "UP", "DOWN", "OK",
+                              "VOL_UP", "VOL_DOWN", "MUTE", "PLAY_PAUSE", "PREV_TRACK", "NEXT_TRACK",
+                              "REWIND", "FAST_FORWARD", "POINTER", "LONG_PRESS_OK"}:
+                return web.json_response({"ok": False, "message": "Unsupported key"}, status=400)
             if action == "HOME":
                 result = manager.handle_home_transition(source="phone_companion", raw_key="COMPANION_HOME")
                 if result.get("alreadyOnLauncher"):
@@ -550,7 +680,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
                 )
                 await manager.broadcast({"type": "VOLUME_OSD", **vres})
             else:
-                handled = await manager.route_native_remote(action)
+                handled = await manager.route_native_remote(action, phone_input=phone_input)
                 if handled is False:
                     return web.json_response({"ok": False, "message": "App remote unavailable"}, status=503)
                 if handled is None:
@@ -626,6 +756,9 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
     app.router.add_get("/api/av/diagnostics", handle_av_diag)
     app.router.add_post("/api/db/backup", handle_db_backup)
 
+    app.router.add_get("/api/connectivity/phone", handle_phone_invite)
+    app.router.add_post("/api/connectivity/phone/disconnect", handle_phone_disconnect)
+    app.router.add_get("/api/companion/action", handle_presence)
     app.router.add_get("/companion", handle_companion_page)
     app.router.add_post("/api/companion/action", handle_companion_action)
     return ctx

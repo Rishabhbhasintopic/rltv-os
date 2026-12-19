@@ -130,3 +130,51 @@ body,#root{font-family:Manrope,system-ui,sans-serif}
 [data-testid=quick-control-panel]>*{flex-shrink:0}
 [data-testid=osd-toast]{max-width:62vw;white-space:normal;z-index:70;font-size:1rem}
 [data-testid=universal-search-extras] button{font-size:1rem;padding:1rem 1.3rem}
+
+/* The header keeps the same anchor in every view. */
+.tv-shell>header {gap:1.66rem}
+.tv-shell>header nav button {padding-inline:.95rem}
+.tv-shell>header :is(nav,[data-testid=top-right-status-cluster]) svg {stroke-width:1.8}
+.tv-shell [data-testid=top-right-status-cluster] {gap:.8rem; flex:none; white-space:nowrap}
+.tv-shell [data-testid=top-right-status-cluster] :is([data-testid=status-time],[data-testid=status-date]) {
+  font-variant-numeric:tabular-nums; text-align:right; line-height:1.15;
+}
+.tv-shell [data-testid=status-time] {width:2.68em; letter-spacing:-.035em}
+[data-view=home][data-theme=light] .cinema-backdrop:before {
+  content:""; position:absolute; z-index:1; inset:0 0 80% 44%; pointer-events:none;
+  background:radial-gradient(ellipse at 88% 0,#030b18a6,transparent 74%);
+}
+.tv-shell [data-testid=status-date] {width:6.05rem; font-weight:600; letter-spacing:-.015em}
+[data-view] .tv-shell [data-testid=top-right-status-cluster] button:is([data-testid=quick-control-panel-btn],[data-testid=quick-night-mode-btn]) {
+  background:var(--glass-fill); color:var(--glass-ink); box-shadow:var(--glass-depth);
+  border:var(--glass-line); height:var(--control-size); gap:.47rem; justify-content:center;
+  backdrop-filter:var(--glass-blur);
+}
+[data-view] .tv-shell [data-testid=quick-night-mode-btn] {width:var(--control-size); padding:0}
+[data-view] .tv-shell [data-testid=quick-night-mode-btn] span {position:absolute;clip-path:inset(100%)}
+[data-view] .tv-shell [data-testid=quick-night-mode-btn] svg {flex:none}
+.tv-rail button[data-focused=true] .tv-brand {
+  transform:translateY(-.2rem) scale(1.034)!important;
+  box-shadow:0 0 0 .19rem #080f1c,0 0 0 .38rem var(--tv-focus),0 .52rem 1.12rem #02071066!important;
+}
+.feature {isolation:isolate;position:relative}
+[data-theme=light] .feature:before {
+  content:"";position:absolute;inset:-3rem 40% -3rem -8rem;z-index:-1;pointer-events:none;
+  background:radial-gradient(ellipse at 38% 52%,#050d1c42,transparent 70%);
+}
+.feature .animate-hero-text {animation:feature-in 240ms var(--settle)}
+@keyframes feature-in {from{opacity:.3;transform:translateY(.24rem)} to{opacity:1;transform:none}}
+.hero-actions {align-items:stretch}
+.hero-actions button {box-sizing:border-box; min-height:3.35rem}
+.remote-guide {gap:1.1rem; color:#d0dae7; font-weight:600}
+.remote-guide kbd {display:inline-grid;place-items:center;min-width:1.68rem;height:1.56rem;
+  border:1px solid #ffffff42; box-shadow:inset 0 -2px #0002; background:#ffffff0d; border-radius:.44rem}
+.remote-guide .move-action kbd,.remote-guide .move-guide kbd {background:#ffbc81}
+.remote-guide>button+span:not(.sound-indicator) {padding-left:1.05rem; border-left:1px solid #ffffff30}
+.settings-rail button[data-focus-id=settings-cat-remote] {font-size:1.02rem;gap:.74rem}
+@media(prefers-reduced-motion:reduce) {
+  .tv-rail .tv-brand,.feature .animate-hero-text,.cinema-backdrop img,.hero-actions button {animation:none;transition:none}
+}
+@media(prefers-reduced-transparency:reduce) {
+  [data-view] .tv-shell [data-testid=top-right-status-cluster] button {backdrop-filter:none!important}
+}

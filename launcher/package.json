@@ -1,7 +1,7 @@
 {
   "name": "rltv-launcher",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "RL TV OS (Rishabh's Lab Television OS) — Remote-First 10-Foot Smart TV Launcher & System OSK",
   "type": "module",
   "scripts": {
@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "lucide-react": "^0.460.0",
+    "qrcode.react": "4.2.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

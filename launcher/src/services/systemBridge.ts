@@ -308,11 +308,16 @@ class RLTVSystemBridge {
   private rawListeners: Set<(msg: any) => void> = new Set();
   private backendBaseUrl = "http://127.0.0.1:8765";
 
+  public get launcherConnected() {
+    return this.ws?.readyState === 1;
+  }
+
   public connectWebSocket(): void {
     if (typeof window === "undefined" || typeof WebSocket === "undefined" || isJsdom()) return;
     try {
       if (this.ws && (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)) return;
       this.ws = new WebSocket("ws://127.0.0.1:8765/ws");
+      this.ws.onopen = () => this.rawListeners.forEach(cb => cb({type:"LAUNCHER_SOCKET", online:true}));
       this.ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
@@ -340,6 +345,7 @@ class RLTVSystemBridge {
         }
       };
       this.ws.onclose = () => {
+        this.rawListeners.forEach(cb => cb({type:"LAUNCHER_SOCKET", online:false}));
         setTimeout(() => this.connectWebSocket(), 4000);
       };
     } catch {

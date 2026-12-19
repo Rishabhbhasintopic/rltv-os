@@ -1,22 +1,22 @@
-# Install RLTV OS 1.6.0
+# Install RLTV OS 1.6.1
 
-[Download the 1.6 ISO](https://rltv.rishabhslab.in/downloads/1.6.0-72947ce5/RL-TV-OS-1.6.0-amd64.iso) · [GitHub mirror](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.6.0/RL-TV-OS-1.6.0-amd64.iso) · [SHA-256](https://rltv.rishabhslab.in/downloads/1.6.0-72947ce5/RL-TV-OS-1.6.0-amd64.iso.sha256)
+[Download the 1.6.1 ISO](https://rltvota.rishabhslab.in/api/v1/iso/RL-TV-OS-1.6.1-amd64.iso) · [GitHub mirror](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.6.1/RL-TV-OS-1.6.1-amd64.iso) · [SHA-256](https://rltvota.rishabhslab.in/api/v1/iso/RL-TV-OS-1.6.1-amd64.iso.sha256)
 
-Already on 1.5.0 or a 1.5.1 beta? [Update from Settings](RELEASE-1.6.md) to keep your profiles and settings.
+Already on 1.5.0 or later? [Update from Settings](RELEASE-1.6.1.md) to keep your profiles and settings.
 
 You can prepare the USB on Windows, Linux or macOS. The target needs a 64-bit Intel or AMD processor and at least 2 GB of RAM. A Mac with Apple silicon can prepare the USB for an x86-64 PC. This image does not boot natively on Apple silicon.
 
 ## Check your download
 
-The filename should be `RL-TV-OS-1.6.0-amd64.iso`. Run the command for your platform from the folder containing the ISO, then compare the result with the SHA-256 below. If it differs, download the ISO again before writing anything.
+The filename should be `RL-TV-OS-1.6.1-amd64.iso`. Run the command for your platform from the folder containing the ISO, then compare the result with the SHA-256 below. If it differs, download the ISO again before writing anything.
 
 | Platform | Command |
 | --- | --- |
-| Windows PowerShell | `(Get-FileHash .\RL-TV-OS-1.6.0-amd64.iso -Algorithm SHA256).Hash` |
-| Linux | `sha256sum RL-TV-OS-1.6.0-amd64.iso` |
-| macOS | `shasum -a 256 RL-TV-OS-1.6.0-amd64.iso` |
+| Windows PowerShell | `(Get-FileHash .\RL-TV-OS-1.6.1-amd64.iso -Algorithm SHA256).Hash` |
+| Linux | `sha256sum RL-TV-OS-1.6.1-amd64.iso` |
+| macOS | `shasum -a 256 RL-TV-OS-1.6.1-amd64.iso` |
 
-`72947ce5b025337c2e4a0bd046be0fb98a68050547c356dc6cd9f88c944e0caa`
+`25ddf2573f55fd9b9302ea09261d475f6f87d0cb81b8263cb75241a1203a0959`
 
 ## Make a bootable USB
 
@@ -25,7 +25,7 @@ The filename should be `RL-TV-OS-1.6.0-amd64.iso`. Run the command for your plat
 ### Windows with Rufus
 
 1. Open [Rufus](https://rufus.ie/en/) and select the USB drive under **Device**. Double-check the capacity.
-2. Choose **Disk or ISO image** in **Boot selection**, click **SELECT**, then open the 1.6 ISO.
+2. Choose **Disk or ISO image** in **Boot selection**, click **SELECT**, then open the 1.6.1 ISO.
 3. Click **START**. If Rufus offers a choice between ISO and DD modes, choose **DD Image mode** to preserve the disk layout. Confirm only after checking the selected USB drive.
 4. Wait for **READY**, then safely eject the drive. If Windows offers to format the written drive, cancel that prompt.
 
@@ -34,7 +34,7 @@ The filename should be `RL-TV-OS-1.6.0-amd64.iso`. Run the command for your plat
 ### Linux or macOS with balenaEtcher
 
 1. Download [balenaEtcher](https://etcher.balena.io/) for the computer you are using to create the USB.
-2. Open Etcher, choose **Flash from file** and select the 1.6 ISO.
+2. Open Etcher, choose **Flash from file** and select the 1.6.1 ISO.
 3. Choose **Select target**, check the USB name and capacity, then click **Flash!** Approve the operating system prompt if requested.
 4. Wait for writing and validation to finish, then eject the USB. If macOS offers to initialize the drive, choose **Eject** instead.
 
@@ -46,7 +46,7 @@ Connect the display and a USB keyboard or compatible remote. Insert the USB, pow
 
 Use a virtual machine. You can mount the ISO directly without a USB drive.
 
-1. Select your node, open storage that supports ISO images (usually **local**), then select **ISO Images → Upload**. Upload the 1.6 ISO.
+1. Select your node, open storage that supports ISO images (usually **local**), then select **ISO Images → Upload**. Upload the 1.6.1 ISO.
 2. Select **Create VM** and give it a name. Under **OS**, choose the uploaded ISO as the CD/DVD and select Linux.
 3. Start with these settings, based on the virtual hardware used to test the 1.5 installer.
 

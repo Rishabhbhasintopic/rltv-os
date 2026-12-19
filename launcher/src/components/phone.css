@@ -1,0 +1,129 @@
+[data-testid=rltv-root] {
+  --graphite:#191d23; --graphite-raised:#252b33; --graphite-edge:#343c46;
+  --glass-fill:linear-gradient(135deg,#343b45e8,#13181ff2);
+  --glass-line:1px solid #ffffff24;
+  --glass-depth:inset 0 1px #ffffff1a,0 .3rem 1.2rem #0003;
+  --glass-blur:blur(1.1rem) saturate(135%);
+  --glass-radius:1.05rem; --glass-ink:#f5f7fa; --glass-sub:#b6c1ce;
+  --signal:#69e3ac; --caution:#ffb578; --tv-focus:#ffa45e;
+  --settle:cubic-bezier(.22,1,.36,1); --fade:170ms; --morph:360ms;
+  --control-size:2.7rem;
+}
+/* The right edge of the morph never moves. The reserved slot is not a hit target. */
+[data-testid=top-right-status-cluster] button.phone-trigger {
+  --tile:max(90px,6.28rem); --slot:calc(var(--tile) + 8.55rem);
+  position:relative; flex:none; width:var(--slot); height:var(--control-size);
+  padding:0!important; background:none!important; border:0!important; pointer-events:none;
+  box-shadow:none!important; backdrop-filter:none!important; transform:none!important; outline:none!important;
+}
+[data-testid=top-right-status-cluster] button.phone-trigger[data-size=large] {--tile:max(125px,8.32rem)}
+[data-testid=top-right-status-cluster] button.phone-trigger[data-size=extra] {--tile:max(166px,10.45rem)}
+[data-testid=rltv-root] [data-testid=top-right-status-cluster] button[data-focus-id=phone-remote][data-focused=true] {box-shadow:none!important}
+.phone-glass {
+  position:absolute; right:0; top:0; width:13rem; height:var(--control-size); pointer-events:auto;
+  display:flex; align-items:center; justify-content:center; overflow:hidden; gap:.69rem;
+  text-align:left; border-radius:3rem; background:var(--glass-fill), var(--graphite);
+  color:var(--glass-ink); border:var(--glass-line); box-shadow:var(--glass-depth);
+  transition:width var(--morph) var(--settle),height var(--morph) var(--settle),
+    top var(--morph) var(--settle),border-radius var(--morph) var(--settle),box-shadow var(--fade);
+}
+@supports (backdrop-filter:blur(1px)) {
+  .phone-glass {background:var(--glass-fill); backdrop-filter:var(--glass-blur)}
+}
+.phone-trigger[data-shape=qr] .phone-glass {
+  top:max(calc((var(--control-size) - var(--tile)) / 2 - .22rem), -2.65vh);
+  width:var(--slot); height:calc(var(--tile) + .44rem);
+  border-radius:var(--glass-radius); transition-duration:400ms;
+}
+[data-testid=top-right-status-cluster] button.phone-trigger[data-shape=dot] {
+  width:var(--control-size); margin-left:calc(var(--slot) - var(--control-size));
+}
+.phone-trigger[data-shape=dot] .phone-glass {width:var(--control-size)}
+.phone-trigger:is([data-phase=NETWORK_UNAVAILABLE],[data-phase=SERVICE_UNAVAILABLE]) .phone-glass {
+  height:3.7rem; top:-.5rem; border-radius:var(--glass-radius);
+}
+.phone-trigger:is([data-focused=true],:focus-visible) .phone-glass {
+  box-shadow:0 0 0 .14rem #131c2a,0 0 0 .34rem var(--tv-focus),var(--glass-depth);
+}
+.phone-label,.phone-glyph {display:flex; align-items:center; gap:.58rem; flex:none}
+.phone-glyph {position:relative; color:var(--caution)}
+.phone-glyph svg {animation:phone-in 210ms var(--settle)}
+.phone-trigger[data-shape=qr] .phone-label {flex-direction:column; align-items:start; width:7.35rem; gap:.35rem}
+.phone-copy {display:grid; gap:.17rem; white-space:nowrap; animation:phone-in var(--fade) ease-out}
+.phone-copy b {font-size:.96rem; font-weight:750; letter-spacing:-.027em}
+.phone-trigger[data-phase=CONNECTION_FAILED] .phone-copy b {font-size:.84rem}
+.phone-copy small {font-size:.79rem; font-weight:550; color:var(--glass-sub)}
+.phone-trigger[data-phase=CONNECTING] small:before {
+  content:""; display:inline-block; height:.62rem; width:.62rem; border:.1rem solid #ffa45e44;
+  border-top-color:var(--tv-focus); border-radius:100%; margin-right:.25rem; animation:pair-wait 1s linear 8;
+}
+.phone-trigger[data-phase=CONNECTED_SUCCESS] .phone-glyph {color:var(--signal)}
+.phone-trigger[data-phase=CONNECTED_IDLE] .phone-glyph {color:var(--glass-ink)}
+.phone-glyph i {
+  position:absolute; top:-.19rem; right:-.18rem; background:var(--signal); color:var(--graphite);
+  border-radius:2rem; width:.43rem; height:.43rem; box-shadow:0 0 0 .11rem var(--graphite);
+}
+.phone-glyph i:not(:empty) {display:grid;place-items:center;min-width:.94rem;width:auto;height:.94rem;
+  font:800 .66rem/1 Manrope;right:-.52rem;top:-.37rem;padding:0 .15rem}
+.phone-tile,.phone-block {
+  display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr);
+  place-items:center; aspect-ratio:1; flex:none; color:var(--glass-sub);
+}
+.phone-tile {width:var(--tile); animation:phone-in var(--fade) 150ms both}
+.phone-qr {max-width:none; shape-rendering:crispEdges; border-radius:10%; flex:none}
+.phone-shade {position:fixed; inset:0; z-index:100; display:grid; place-items:center; background:#030812ad}
+.phone-panel {
+  display:grid; grid-template-columns:1fr 28rem; gap:3.6rem; align-items:center; width:64rem; padding:3.1rem;
+  background:radial-gradient(ellipse at 0 0,#41495488,transparent 62%),linear-gradient(135deg,#232933fa,#14181ffa);
+  color:var(--glass-ink); border:var(--glass-line); border-radius:2.15rem;
+  box-shadow:var(--glass-depth),0 2rem 6rem #0008; animation:phone-in var(--fade) var(--settle);
+}
+.phone-panel.pair-view {grid-template-columns:1fr 23rem; width:60rem}
+.phone-panel.pair-view[data-size=large] {grid-template-columns:1fr 28rem; width:65rem}
+.phone-panel.pair-view[data-size=extra] {grid-template-columns:1fr 34rem; width:71rem}
+.phone-block svg:not(.phone-qr) {width:5rem; height:5rem}
+.phone-panel h2 {font-size:2.65rem; font-weight:800; letter-spacing:-.055em; line-height:1.09}
+.phone-eyebrow {display:flex; gap:.5rem; align-items:center; color:var(--caution); font-weight:700; margin-bottom:1.2rem}
+.phone-panel p {font-size:1.06rem; line-height:1.55; color:var(--glass-sub); margin:1.1rem 0; overflow-wrap:anywhere}
+.phone-panel p b {color:var(--glass-ink)}
+.phone-panel p.phone-status {color:var(--glass-ink);display:flex;align-items:center;gap:.6rem;font-weight:700}
+.phone-status:before {content:""; border-radius:50%; width:.5rem; height:.5rem; background:var(--caution)}
+.phone-status[data-live=true]:before {background:var(--signal)}
+.phone-options {display:grid; gap:.56rem; padding:.65rem; max-height:73vh; overflow:auto; scrollbar-width:thin}
+.phone-options h3 {margin:.64rem 0 0 .33rem; font-size:1.04rem; font-weight:750}
+.phone-options small {color:var(--glass-sub); padding:.32rem}
+.phone-panel button,.phone-entry {
+  display:flex; align-items:center; justify-content:space-between; gap:.54rem; border:var(--glass-line);
+  border-radius:.85rem; padding:.82rem 1rem; background:#ffffff0c; font-weight:650; font-size:.96rem;
+}
+.phone-panel button span {display:flex; align-items:center; gap:.41rem; color:var(--glass-sub)}
+.phone-panel button .phone-remove {color:var(--caution)}
+.phone-panel button[data-focused=true] {background:var(--graphite-edge); transform:none!important}
+.phone-panel svg:not(.phone-qr) {width:1.18rem; height:1.18rem; stroke-width:1.8}
+.phone-panel .phone-close {justify-content:center; border-radius:3rem; margin-top:.76rem; padding-inline:1.5rem}
+.phone-panel button[data-focus-id=phone-add],.phone-panel.pair-view .phone-close {background:var(--glass-ink); color:var(--graphite)}
+.tv-settings .phone-entry {color:var(--glass-ink);background:var(--glass-fill),var(--graphite);width:100%; gap:1rem; text-align:left; padding:1rem 1.2rem; font-size:1.12rem}
+.phone-entry>b,.phone-entry>svg:first-child {color:var(--caution)}
+.phone-entry small {display:block; color:var(--glass-sub); margin-top:.21rem; font-weight:500}
+.phone-entry>b {margin-left:auto; font-size:.95rem}
+.phone-settings {display:grid; grid-template-columns:12rem 1fr; gap:1.5rem; align-items:center}
+.phone-settings strong {display:block;font-size:1.7rem;letter-spacing:.22em}
+.phone-settings button {margin-top:.75rem;border-radius:.7rem;padding:.6rem 1rem;background:#48649c51}
+/* Keep the panel below the slot and limit secondary headers on short screens. */
+[data-view]:not([data-view=home]) .tv-shell>header:has(.phone-trigger) {
+  margin-bottom:max(3.6rem,calc(81px - 1.4rem));
+}
+[data-view]:not([data-view=home]) [data-testid=top-right-status-cluster] button.phone-trigger {
+  --tile:max(90px,6.28rem);
+}
+@media(max-width:1170px) {
+  [data-testid=top-right-status-cluster] button.phone-trigger[data-size=extra] {--tile:125px}
+}
+@keyframes phone-in {from{opacity:0} to{opacity:1}}
+@keyframes pair-wait {to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce) {
+  .phone-glass,.phone-glass *,.phone-panel,.phone-copy small:before {animation:none!important;transition:none!important}
+}
+@media(prefers-reduced-transparency:reduce) {
+  .phone-glass {background:var(--graphite-raised); backdrop-filter:none}
+}

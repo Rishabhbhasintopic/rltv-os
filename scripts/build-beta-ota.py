@@ -87,8 +87,8 @@ def payload():
 
 def main():
     version = (ROOT / "system/configuration/version").read_text().strip()
-    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-beta\.?\d+)?", version):
-        raise SystemExit("Expected X.Y.Z, X.Y.Z-betaN or X.Y.Z-beta.N")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-beta(?:\d+|\.\d+(?:\.\d+)?))?", version):
+        raise SystemExit("Expected X.Y.Z, X.Y.Z-betaN or X.Y.Z-beta.N[.revision]")
     if version != json.loads((ROOT / "launcher/package.json").read_text())["version"]:
         raise SystemExit("Launcher and OS versions differ")
     out = ROOT / "dist" / version

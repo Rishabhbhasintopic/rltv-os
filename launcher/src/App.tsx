@@ -1,3 +1,5 @@
+import { listenForTyping } from "./services/phoneTyping";
+import { PhoneButton, PhoneDialog, PhoneProvider } from "./components/PhoneRemote";
 import { playCue, soundsEnabled, SOUNDS_KEY } from "./services/navigationSounds";
 import { TVBrand, sceneFor } from "./components/TVBrand";
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
@@ -275,6 +277,8 @@ export const App: React.FC = () => {
   });
 
   const [telemetry, setTelemetry] = useState<SystemTelemetry>(EMPTY_TELEMETRY);
+  const [phoneOpen, setPhoneOpen] = useState<false | "manage" | "pair">(false);
+  const closePhone = useCallback(() => setPhoneOpen(false), []);
   const [overscanPx, setOverscanPx] = useState<number>(12);
   const [volume, setVolume] = useState<number>(80);
   const [navigationSounds, setNavigationSounds] = useState(soundsEnabled);
@@ -664,6 +668,7 @@ export const App: React.FC = () => {
     const unsubRaw = systemBridge.onRawMessage((msg) => {
       if (!msg || typeof msg !== "object") return;
       if (msg.type === "TV_POWER_STATE") {
+        setPhoneOpen(false);
         setStandby(Boolean(msg.isStandby));
       } else if (msg.type === "UI_NAVIGATE_TAB" && ["home", "apps", "search", "settings"].includes(msg.tab)) {
         hasInteracted.current = true;
@@ -1008,12 +1013,26 @@ export const App: React.FC = () => {
     soundSave.current = soundSave.current ? soundSave.current.then(save, save) : save();
   };
 
+  useEffect(() => {
+    if (standby || phoneOpen || overlayOpen || screensaverActive || oskState.visible) return;
+    return listenForTyping();
+  }, [standby, phoneOpen, overlayOpen, screensaverActive, oskState.visible]);
+
   const dispatchAction = useCallback(
     (action: RemoteAction, rawEvent?: Partial<RemoteKeyEventLog>) => {
       const engine = navRef.current;
       hasInteracted.current = true;
       if (["UP", "DOWN", "LEFT", "RIGHT"].includes(action)) cue("move");
       if (["BACK", "HOME", "MENU", "LONG_PRESS_OK"].includes(action)) cue("click");
+      if (phoneOpen) {
+        if (action === "UP" || action === "DOWN" || action === "LEFT" || action === "RIGHT") {
+          engine.move(action);
+          return;
+        }
+        if (action === "OK") { engine.activateCurrent(); return; }
+        if (["BACK", "HOME", "MENU"].includes(action)) setPhoneOpen(false);
+        if (!["HOME", "MENU", "VOL_UP", "VOL_DOWN", "MUTE"].includes(action)) return;
+      }
       // OK normally triggers a DOM click. In edit mode we consume it here.
       if (action === "OK" && editOrder !== null && activeTab === "home" &&
           engine.getActiveScope() === "root") cue("click");
@@ -1114,6 +1133,7 @@ export const App: React.FC = () => {
     [
       activeTab,
       cue,
+      phoneOpen,
       editOrder,
       moveSelected,
       finishMove,
@@ -1306,6 +1326,7 @@ export const App: React.FC = () => {
   }
 
   return (
+    <PhoneProvider address={telemetry.ipAddress} config={homeConfig} open={setPhoneOpen} save={handleSaveHomeConfig}>
     <div
       data-testid="rltv-root"
       onClickCapture={clickCue}
@@ -1467,13 +1488,14 @@ export const App: React.FC = () => {
             data-testid="top-right-status-cluster"
             className={`flex items-center gap-3 text-sm ${isDark ? "text-zinc-200" : "text-zinc-700"}`}
           >
+            <PhoneButton/>
             <button
               type="button"
               data-testid="quick-night-mode-btn"
               data-focus-id="quick-night-mode-btn"
               data-focus-scope="root"
               data-focus-row={0}
-              data-focus-col={4}
+              data-focus-col={5}
               onClick={handleQuickNightModeCycle}
               title="Switch Light / Dark / Auto Night Mode"
               className={`px-3 py-1.5 rounded-full backdrop-blur-md border text-xs font-semibold flex items-center gap-1.5 tv-spring ${
@@ -1503,7 +1525,7 @@ export const App: React.FC = () => {
               data-focus-id="quick-control-panel-btn"
               data-focus-scope="root"
               data-focus-row={0}
-              data-focus-col={5}
+              data-focus-col={6}
               onClick={openOverlay}
               title="Open Quick Control Panel (or press Menu / F2)"
               className={`px-3 py-1.5 rounded-full backdrop-blur-md border text-xs font-semibold flex items-center gap-1.5 tv-spring ${
@@ -1854,6 +1876,7 @@ export const App: React.FC = () => {
 
       {standby && <div data-testid="tv-standby" className="fixed inset-0 z-[9999] bg-black" />}
       {/* Quick Control Panel Drawer */}
+      {phoneOpen && !screensaverActive && <PhoneDialog key={phoneOpen} page={phoneOpen} close={closePhone} engine={navRef.current}/>}
       <GlobalNavOverlay
         visible={overlayOpen && !standby}
         volume={volume}
@@ -1952,6 +1975,7 @@ export const App: React.FC = () => {
         onCancel={closeOsk}
       />
     </div>
+    </PhoneProvider>
   );
 };
 

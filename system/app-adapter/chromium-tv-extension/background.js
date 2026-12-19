@@ -54,7 +54,9 @@ function connectWs() {
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.type === "REMOTE_KEY" && /CEC|companion/i.test(msg.deviceName || "")) {
+        if (msg.type === "PHONE_EDIT" && !msg.launcher && /^[\w-]{32}$/.test(msg.ticket)) {
+          deliverPhoneEdit(msg.ticket).catch(() => {});
+        } else if (msg.type === "REMOTE_KEY" && /CEC|companion/i.test(msg.deviceName || "")) {
           chrome.tabs.query({active: true, lastFocusedWindow: true}, tabs => {
             if (tabs[0]?.id != null) chrome.tabs.sendMessage(tabs[0].id, msg).catch(() => {});
           });
@@ -167,3 +169,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 refreshBackendState();
 connectWs();
+
+// Ask only the active tab whether it can accept text. Do not fan out text to
+// inactive tabs, WebSocket observers or web pages with no editable field.
+async function deliverPhoneEdit(ticket) {
+  const [tab] = await chrome.tabs.query({active: true, lastFocusedWindow: true});
+  if (tab?.id == null) return;
+  const target = await chrome.tabs.sendMessage(tab.id, {type: "PHONE_FOCUS", ticket});
+  if (!target?.ready) return;
+  const result = await fetch(BACKEND + "/api/connectivity/edit/" + ticket, {method:"POST", cache:"no-store"});
+  if (result.ok) await chrome.tabs.sendMessage(tab.id, {type:"PHONE_TYPE", ticket, edit:await result.json()});
+}

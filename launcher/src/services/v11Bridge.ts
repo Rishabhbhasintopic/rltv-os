@@ -31,7 +31,27 @@ export type ScreensaverMode =
   | "minimal_clock"
   | "scenic";
 
-export interface HomeConfig {
+export interface PhonePreferences {
+  phoneVisibility: "automatic" | "always";
+  phoneAppearance: "titanium" | "graphite" | "contrast";
+  phoneSize: "standard" | "large" | "extra";
+  phoneNotifications: boolean;
+}
+export interface PhoneSnapshot {
+  ok: boolean;
+  url: string;
+  name: string;
+  ttl: number;
+  reason?: "network" | "service";
+  presence: {
+    devices: {id: string; number: number}[];
+    pending: boolean;
+    lost: boolean;
+    failed: boolean;
+  };
+}
+
+export interface HomeConfig extends Partial<PhonePreferences> {
   appOrder: string[];
   sectionOrder: string[];
   hiddenSections: string[];
@@ -225,6 +245,15 @@ export interface PerformanceSnapshot {
 }
 
 export const v11Bridge = {
+  takePhoneEdit: (ticket: string) =>
+    reqJson<{op: "insert" | "backspace" | "enter"; text: string} | null>(
+      "/api/connectivity/edit/" + encodeURIComponent(ticket), {method: "POST"}, null),
+  disconnectPhone: (id: string) => reqJson<{ok: boolean} | null>(
+    "/api/connectivity/phone/disconnect", { method: "POST", body: JSON.stringify({id}) }, null
+  ),
+  phoneInvite: () => reqJson<PhoneSnapshot | null>(
+    "/api/connectivity/phone", undefined, null
+  ),
   getHomeConfig: () =>
     reqJson<{ ok: boolean; config: HomeConfig }>("/api/home/config", undefined, {
       ok: false,

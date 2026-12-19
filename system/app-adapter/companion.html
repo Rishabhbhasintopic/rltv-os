@@ -1,107 +1,554 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <title>RLTV Phone Companion</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0a0c14; color: #f4f4f8; padding: 18px; }
-    .wrap { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-    .card { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 20px; padding: 16px; }
-    h1 { font-size: 20px; margin: 0 0 4px; }
-    p.sub { margin: 0; font-size: 12px; color: #9aa0b4; }
-    input, button { font: inherit; border-radius: 14px; border: 1px solid rgba(255,255,255,0.14); padding: 12px 14px; }
-    input { width: 100%; background: rgba(0,0,0,0.35); color: #fff; }
-    button { background: rgba(255,255,255,0.1); color: #fff; font-weight: 600; cursor: pointer; }
-    button.primary { background: #6366f1; border-color: #6366f1; }
-    button:active { transform: scale(0.97); }
-    .row { display: flex; gap: 8px; }
-    .dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 240px; margin: 8px auto; }
-    .dpad .empty { visibility: hidden; }
-    .status { font-size: 12px; color: #a5b4fc; min-height: 18px; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1019">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>RLTV Phone Companion</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{color-scheme:dark;--line:#ffffff1a;--light:#f5f8ff;--ice:#91caff;--well:#0b0d12}
+@media(max-height:630px) and (orientation:portrait){html main{gap:8px;padding-top:6px;padding-bottom:8px}html main .deck{--g:10px}html .deck .controls{min-width:164px;width:30svh}html .tabs button{min-height:40px}html header{height:35px}}
+body{margin:0;color:var(--light);background:radial-gradient(ellipse at 50% 0%,#263958,#101622 49%,#080b11 95%) fixed;font:500 15px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+main{width:min(100%,448px);margin:auto;min-height:100vh;min-height:100svh;padding:max(12px,env(safe-area-inset-top)) 18px max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;justify-content:center;gap:clamp(12px,2.2svh,22px)}
+button,input{font:inherit;color:inherit}
+button{display:grid;place-items:center;cursor:pointer;border:0;padding:0;background:none;position:relative;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;min-height:44px;min-width:44px;transition:transform .09s,filter .09s}
+button:active,button.pressed{filter:brightness(1.28);transform:translateY(2px) scale(.976)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ice);outline-offset:3px}
+svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.85;pointer-events:none}
+header,.row,.brand,.connect,.tabs,footer,.sheethead{display:flex;align-items:center;justify-content:space-between}
+header{padding:0 6px;gap:12px}
+.brand{gap:7px;font-size:21px;font-weight:800;letter-spacing:-1px}
+.brand svg{height:31px;width:28px;stroke:none}
+.connect{min-width:0;gap:9px;color:#d2ddee;font-size:13px;font-weight:600}
+.connect span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.led{width:7px;height:7px;flex-shrink:0;border-radius:50%;background:#ffb455;box-shadow:0 0 10px #ffa83bcc}
+.ready .led{background:#70f9cc;box-shadow:0 0 10px #54f3bb99}
+.connect svg{width:16px;color:#b0bdd2}
+.deck{--g:clamp(13px,2.4svh,24px);position:relative;background:linear-gradient(130deg,#3f4755 0%,#252c37 27%,#171c25 77%,#242b35);
+  border-radius:49px;border:1px solid #667082;padding:var(--g) clamp(15px,5vw,31px) calc(var(--g) + 4px);
+  box-shadow:inset 1px 2px 2px #ffffff2a,inset -2px -2px 2px #0d1018,0 2px 0 #080a0e,0 5px 0 #1a202a,0 6px 0 #05060a,0 22px 38px #02051188;
+  display:flex;flex-direction:column;align-items:center;gap:var(--g)}
+.tabs{border-radius:30px;background:#10141d;padding:4px;box-shadow:inset 0 2px 4px #000a,0 1px 1px #ffffff29;width:min(94%,288px);gap:3px}
+.tabs button{flex:1;font-size:13px;gap:7px;display:flex;justify-content:center;border-radius:24px;color:#a6b3c8;font-weight:620}
+.tabs button[aria-pressed=true]{background:linear-gradient(#495669,#303949);box-shadow:inset 0 1px #ffffff4d,0 2px 3px #0008;color:white}
+.tabs svg,footer svg{width:19px;height:19px}
+.controls{width:min(100%,33svh,292px);min-width:min(100%,195px);aspect-ratio:1;display:grid}
+.pad,.swipe{border-radius:50%;position:relative;isolation:isolate;box-shadow:0 -2px 1px #090d15,0 2px 1px #ffffff5e,0 0 0 5px #10151f,0 6px 10px #000a,0 0 0 6px #ffffff1a,inset 0 2px 2px #ffffff5c,inset 0 -4px 5px #05070b,inset 0 0 19px #11141c}
+.pad{background:radial-gradient(circle,#191c25 30%,#242b37a0 43%,transparent 67%),conic-gradient(from 15deg,#333944,#4b5566,#313948,#252a34,#414957,#303743,#414859,#586271,#333944)}
+.pad:before{content:"";position:absolute;inset:3%;border-radius:50%;background:repeating-radial-gradient(#ffffff08 0 .6px,transparent .9px 2px);pointer-events:none}
+.pad button{position:absolute;inset:0;width:100%;height:50%;touch-action:none;border-radius:50% 50% 0 0 / 100% 100% 0 0;transform-origin:50% 100%;transform:rotate(var(--turn,0deg));clip-path:polygon(0 0,100% 0,50% 100%)}
+.pad button svg{position:absolute;top:17%;width:16%;height:26%;stroke-width:2.45;filter:drop-shadow(0 2px 1px #000a)}
+.pad button.pressed,.pad button:active,.pad button:focus-visible{background:radial-gradient(#458bdf30 34%,#73baff52 60%,#6cc7ff99);color:white}
+.pad button.ok{clip-path:none;border-radius:50%;transform-origin:center;inset:27%;width:46%;height:46%;transform:none;font-size:clamp(21px,3.3svh,27px);letter-spacing:.02em;font-weight:680;
+ background:radial-gradient(ellipse at 40% 10%,#77b6ff,#387ef1 53%,#1750c6);text-shadow:0 2px 3px #103e9399;
+ box-shadow:inset 0 2px 2px #d5f4ffad,inset 0 -4px 4px #16359c,0 0 0 5px #131a29,0 0 0 6px #536580,0 8px 9px #000a,0 0 22px #438eff6b}
+.pad button.ok.pressed,.pad button.ok:active{transform:scale(.95)}
+.swipe{background:radial-gradient(#a7b9da36 .9px,transparent 1px) center / 10px 10px,#1c2330;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:28%;touch-action:none;user-select:none;color:#d3e2fa}
+.swipe svg{width:33px;height:33px;margin-bottom:8px}
+.swipe small{color:#a0b2cc}
+.row{width:100%;gap:clamp(10px,3vw,18px)}
+.key,.rocker{border:1px solid #070b12;border-radius:24px;background:linear-gradient(#414957,#262d39 87%);box-shadow:inset 0 1px 1px #ffffff56,inset 0 -3px 2px #151925,0 3px 0 #090c12,0 4px 2px #03060a99,0 5px 1px #ffffff12}
+.row>.key{flex:1;height:clamp(47px,6.5svh,62px)}
+.key.home{background:linear-gradient(#eef4ff,#bac6da);color:#142239;box-shadow:inset 0 2px 1px white,inset 0 -3px 2px #8192aa,0 3px 0 #0c1018,0 5px 4px #03060ab0}
+.lower{display:grid;grid-template-columns:1fr 2.5fr;gap:14px;width:100%;border-top:1px solid #ffffff17;padding-top:var(--g)}
+.rocker{display:grid;grid-template-rows:1fr auto 1fr;align-items:center;border-radius:32px;text-align:center;background:linear-gradient(#454d5c,#242b36 46%,#242a35 55%,#394150)}
+.rocker span{font-size:10px;letter-spacing:.16em;color:#bcc9dd;font-weight:750}
+.rocker button{height:100%;border-radius:28px;touch-action:none}
+.rocker button.pressed{background:#83b3ff22}
+.playback{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 8px}
+.playback button{height:clamp(46px,6.2svh,60px);grid-column:span 2;border-radius:22px}
+.playback button:nth-child(n+4){grid-column:span 3}
+.playback svg{width:21px}
+.playback .key:last-child{color:#a4d2ff}
+footer{padding:3px 6px 0;gap:10px}
+footer button{font-size:13px;color:#d4e2fa;display:flex;gap:9px;justify-content:center;flex:1;border-radius:18px;background:#ffffff08;border:1px solid #ffffff18}
+footer svg{color:var(--ice)}
+[hidden]{display:none!important}
+dialog{position:fixed;inset:auto 0 0;margin:auto auto 0;background:linear-gradient(145deg,#263349,#111924);border:1px solid #47536b;width:min(100%,460px);max-width:100%;border-radius:30px 30px 0 0;padding:22px 24px max(28px,env(safe-area-inset-bottom));color:white;box-shadow:0 -20px 80px #0007}
+dialog::backdrop{background:#050810b8;backdrop-filter:blur(8px)}
+h2{font-size:23px;letter-spacing:-.04em;margin:0}
+.close{border-radius:50%;background:#ffffff12;font-size:24px}
+p{font-size:15px;line-height:1.55;color:#b7c5da;margin:10px 0 20px}
+input{width:100%;display:block;padding:16px;border:1px solid #a1b8d640;border-radius:16px;background:#0d1521;font-size:17px}
+.primary{width:100%;padding:15px;background:#3779ed;border-radius:16px;margin-top:12px;font-weight:700}
+#pin{letter-spacing:.28em;text-align:center}
+#notice{position:fixed;bottom:9%;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;border-radius:20px;background:#07152af5;box-shadow:0 5px 25px #0008;border:1px solid #6881a7;padding:12px 18px;pointer-events:none;text-align:center}
+#status{color:#bcdaff;font-size:14px;line-height:1.4;margin-top:12px}
+#status:empty{display:none}
+@media(max-height:720px){.deck{--g:13px;border-radius:38px}main{gap:12px}header{height:39px}.lower{padding-top:11px}.controls{width:min(100%,32svh)}}
+@media(orientation:landscape) and (max-height:535px){
+main{width:min(100%,820px);display:grid;grid-template-columns:1fr 158px;grid-template-rows:auto auto;gap:8px;padding:10px 18px}
+header{grid-column:2;flex-direction:column;gap:0}footer{grid-column:2;flex-direction:column;align-items:stretch}
+.deck{grid-area:1/1/3/2;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:15px;border-radius:30px}
+.tabs,.controls{grid-column:1;justify-self:center}.controls{width:min(52svh,220px);min-width:0}
+.row{grid-column:2;grid-row:1}.lower{grid-column:2;grid-row:2;gap:8px}
+}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+.tabs{width:100%;max-width:344px}
+.tabs button{gap:5px;flex:auto}
+#touchpad{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr auto;gap:6px}
+#track{grid-column:1/-1;display:flex;flex-direction:column;gap:7px;justify-content:center;border-radius:26px 26px 10px 10px;
+  background:radial-gradient(#9ec2ff2b .9px,transparent 1.15px) center/12px 12px,#19212d;
+  box-shadow:inset 0 3px 8px #050b15a6,0 1px #74829d; touch-action:none;color:#e5f0ff}
+#track svg{color:var(--ice);width:34px;height:34px;margin-bottom:5px}
+#track small{font-size:12px;color:#acc2e0}
+#track.touching{background-color:#213652;box-shadow:inset 0 0 0 2px #6a9fea}
+#touchpad .key{font-size:13px;border-radius:10px 10px 20px 20px}
+.type-actions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:14px}
+.type-actions button{border-radius:16px;background:#ffffff12;font-size:14px;font-weight:600}
+.type-actions .primary{margin:0;background:#397ff3}
+footer{gap:6px;padding-inline:0}
+footer button{gap:4px;font-size:12px}
+@media(max-width:374px),(orientation:landscape) and (max-height:535px) {
+  .tabs button{font-size:12px}
+  .tabs button svg{display:none}
+}
+@media(max-width:374px) {footer button{flex-direction:column;font-size:11px;gap:2px}}
+@media(orientation:landscape) and (max-height:535px){#track svg{display:none}#track small{font-size:10px}}
+</style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="card">
-      <h1>RLTV Phone Companion</h1>
-      <p class="sub">Remote control, voice command &amp; YouTube/URL sender on your Wi-Fi</p>
-      <div class="row" style="margin-top:12px">
-        <input id="pin" type="tel" maxlength="4" placeholder="4-digit Pairing PIN (Settings → Connectivity)" />
-      </div>
-      <div class="status" id="status" style="margin-top:8px"></div>
-    </div>
-
-    <div class="card">
-      <div style="font-size:13px;font-weight:700;margin-bottom:8px">Send YouTube / Website URL to TV</div>
-      <div class="row">
-        <input id="castUrl" placeholder="Paste YouTube link or URL..." />
-        <button class="primary" onclick="sendCast()">Play</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div style="font-size:13px;font-weight:700;margin-bottom:8px">Voice / Text Command</div>
-      <div class="row">
-        <input id="voiceCmd" placeholder="e.g. Open Netflix, Set volume to 40%" />
-        <button class="primary" onclick="sendVoice()">Run</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div style="font-size:13px;font-weight:700;margin-bottom:8px">D-Pad Remote</div>
-      <div class="dpad">
-        <div class="empty"></div><button onclick="sendKey('UP')">▲</button><div class="empty"></div>
-        <button onclick="sendKey('LEFT')">◀</button><button class="primary" onclick="sendKey('OK')">OK</button><button onclick="sendKey('RIGHT')">▶</button>
-        <div class="empty"></div><button onclick="sendKey('DOWN')">▼</button><div class="empty"></div>
-      </div>
-      <div class="row" style="margin-top:12px">
-        <button style="flex:1" onclick="sendKey('BACK')">Back</button>
-        <button style="flex:1" onclick="sendKey('HOME')">Home</button>
-        <button style="flex:1" onclick="sendKey('MENU')">Controls</button>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button style="flex:1" onclick="sendKey('VOL_DOWN')">Vol -</button>
-        <button style="flex:1" onclick="sendKey('MUTE')">Mute</button>
-        <button style="flex:1" onclick="sendKey('VOL_UP')">Vol +</button>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button style="flex:1" onclick="sendKey('PREV_TRACK')">Previous</button>
-        <button style="flex:1" onclick="sendKey('PLAY_PAUSE')">Play / Pause</button>
-        <button style="flex:1" onclick="sendKey('NEXT_TRACK')">Next</button>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button style="flex:1" onclick="sendKey('POINTER')">Web pointer</button>
-      </div>
-    </div>
-  </div>
-  <script>
-    const pinEl = document.getElementById("pin");
-    const statusEl = document.getElementById("status");
-    pinEl.value = localStorage.getItem("rltv_companion_pin") || "";
-    pinEl.addEventListener("input", () => localStorage.setItem("rltv_companion_pin", pinEl.value.trim()));
-    async function post(path, body) {
-      statusEl.textContent = "Sending...";
-      try {
-        const res = await fetch(path, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-RLTV-Companion-Pin": pinEl.value.trim() },
-          body: JSON.stringify(body)
-        });
-        const data = await res.json();
-        statusEl.textContent = data.message || (data.ok ? "Done" : "Check pairing PIN");
-      } catch (e) { statusEl.textContent = "Connection error"; }
+<main>
+<header>
+<div class="brand"><svg viewBox="0 0 30 32" aria-hidden="true"><defs><linearGradient id="logo" x2="1" y2="1"><stop stop-color="#93f5ff"/><stop offset=".5" stop-color="#6b91ff"/><stop offset="1" stop-color="#a35dff"/></linearGradient></defs><path fill="url(#logo)" d="M2 6Q2 0 8 3L26 13Q31 16 26 19L8 29Q2 32 2 26Z"/><path fill="white" d="M10 10L20 16 10 22Z"/></svg>RLTV</div>
+<button class="connect" data-sheet="pair" aria-label="Connection and pairing"><i class="led"></i><span id="device">Connecting…</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+</header>
+<section class="deck" aria-label="TV remote">
+<div class="tabs">
+<button id="buttons" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v4h4v8h-4v4H8v-4H4V8h4z"/></svg> D-pad</button>
+<button id="gestures" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20M6 8l-4 4 4 4m12-8l4 4-4 4M12 2v20M8 6l4-4 4 4m-8 12l4 4 4-4"/></svg> Swipe</button>
+<button id="mouse" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M2 15h20M12 15v5"/></svg>Trackpad</button>
+</div>
+<div class="controls">
+<div id="touchpad" hidden>
+<button id="track" aria-label="Trackpad"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 17 3-7 7-3Z M14 14l6 6"/></svg>Slide to move<small>Tap to click</small><small>Two fingers to scroll</small></button>
+<button class="key" id="leftClick">Left click</button><button class="key" id="rightClick">Right click</button>
+</div>
+<div class="pad" id="pad">
+<button data-key="UP" aria-label="Up" style="--turn:0deg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button>
+<button data-key="RIGHT" aria-label="Right" style="--turn:90deg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button>
+<button data-key="DOWN" aria-label="Down" style="--turn:180deg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button>
+<button data-key="LEFT" aria-label="Left" style="--turn:270deg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button>
+<button class="ok" data-key="OK">OK</button>
+</div>
+<button class="swipe" id="swipe" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20M6 8l-4 4 4 4m12-8l4 4-4 4M12 2v20M8 6l4-4 4 4m-8 12l4 4 4-4"/></svg>Swipe to move<small>Tap to select</small></button>
+</div>
+<div class="row">
+<button class="key" data-key="BACK" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5l-7 7 7 7M3 12h11q7 0 7 7"/></svg></button>
+<button class="key home" data-key="HOME" aria-label="Home" title="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-7 9 7v9q0 2-2 2h-5v-7h-4v7H5q-2 0-2-2z"/></svg></button>
+<button class="key" data-key="MENU" aria-label="Quick controls" title="Quick controls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m5 0h9M3 18h9m5 0h4M12 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M17 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0"/></svg></button>
+</div>
+<div class="lower">
+<div class="rocker"><button class="" data-key="VOL_UP" aria-label="Volume up" title="Volume up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button><span>VOL</span><button class="" data-key="VOL_DOWN" aria-label="Volume down" title="Volume down"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button></div>
+<div class="playback">
+<button class="key" data-key="PREV_TRACK" aria-label="Previous track" title="Previous track"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 5L8 12l11 7z"/></svg></button>
+<button class="key" data-key="PLAY_PAUSE" aria-label="Play or pause" title="Play or pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5v14l10-7zM16 5v14M22 5v14"/></svg></button>
+<button class="key" data-key="NEXT_TRACK" aria-label="Next track" title="Next track"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14M5 5l11 7-11 7z"/></svg></button>
+<button class="key" data-key="MUTE" aria-label="Mute or unmute" title="Mute or unmute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3zM17 10l5 5m0-5l-5 5"/></svg></button>
+<button class="key" data-key="POINTER" aria-label="Web pointer" title="Web pointer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 17 3-7 7-3Z M14 14l6 6"/></svg></button>
+</div>
+</div>
+</section>
+<footer>
+<button data-sheet="keyboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="5" width="22" height="14" rx="3"/><path d="M5 9h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2M5 12h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2M8 15h8"/></svg>Keyboard</button>
+<button data-sheet="command"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9v6m5-10v14m5-17v20m5-17v14m5-10v6"/></svg>Commands</button>
+<button data-sheet="cast"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M11 6l2-2a5 5 0 1 1 7 7l-3 3M13 18l-2 2a5 5 0 1 1-7-7l3-3"/></svg>Send link</button>
+</footer>
+</main>
+<dialog id="sheet" aria-labelledby="title">
+<div class="sheethead"><h2 id="title"></h2><button class="close" aria-label="Close">×</button></div>
+<form id="keyboard" autocomplete="off" hidden>
+<p>Select a field on your TV, then type here. Use a trusted network. Avoid passwords over local HTTP.</p>
+<input id="typing" type="text" maxlength="512" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Type on TV" placeholder="Type on TV">
+<div class="type-actions"><button type="button" id="erase">Backspace</button><button type="button" id="enter">Enter</button><button class="primary">Send</button></div>
+</form>
+<form id="pair">
+<p>On the same Wi-Fi, scan the QR code next to the day/night button on Home. You can also enter the PIN from Settings → Connectivity.</p>
+<input type="text" id="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required placeholder="4-digit PIN" aria-label="Pairing PIN" autocomplete="off">
+<button class="primary">Connect</button>
+</form>
+<div id="paired" hidden>
+<p>Bookmark this page to use the remote again. Hold a direction or volume key to repeat. Use the pointer button to switch navigation modes in web apps.</p>
+<button id="forget" class="primary">Disconnect this phone</button>
+</div>
+<form id="cast">
+<p>Open a video or website on your TV.</p>
+<input type="url" required id="link" aria-label="Website or video URL" placeholder="https://" maxlength="2048" autocapitalize="off">
+<button class="primary">Open on TV</button>
+</form>
+<form id="command">
+<p>Try “Open Netflix” or “Set volume to 40%”. Your phone keyboard also supports dictation where available.</p>
+<input type="text" required id="text" maxlength="256" aria-label="TV command" placeholder="Type a command">
+<button class="primary">Run command</button>
+</form>
+<div id="status" role="status"></div>
+</dialog>
+<div id="notice" role="status" hidden></div>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const sheet = el("sheet");
+const ticket = location.hash.slice(1);
+if (location.hash) history.replaceState(null, "", location.pathname);
+function read(key) {
+  try { return localStorage.getItem(key) || ""; } catch { return ""; }
+}
+function save(key, value) {
+  try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch {}
+}
+let device = read("rltv_device"), pin = read("rltv_companion_pin"), connected = false;
+let noticeTimer, pending = 0, queue = Promise.resolve(), generation = 0;
+function notify(message) {
+  if (sheet.open) { el("status").textContent = message; return; }
+  clearTimeout(noticeTimer);
+  el("notice").textContent = message;
+  el("notice").hidden = false;
+  noticeTimer = setTimeout(() => el("notice").hidden = true, 2500);
+}
+function show(id) {
+  if (id === "pair" && connected) id = "paired";
+  el("title").textContent = {pair:"Connect to RLTV",paired:el("device").textContent,cast:"Send link",command:"Commands",keyboard:"TV keyboard"}[id];
+  for (const key of ["pair","paired","cast","command","keyboard"]) el(key).hidden = key !== id;
+  el("status").textContent = "";
+  el("notice").hidden = true;
+  if (!sheet.open) sheet.showModal();
+  if (id === "keyboard" || id === "command" || id === "cast") el(id).querySelector("input").focus();
+}
+function connection(yes, text) {
+  connected = yes;
+  document.body.classList.toggle("ready", yes);
+  el("device").textContent = text;
+}
+function clearPair() {
+  pausePresence();
+  announcePair = false;
+  generation++;
+  device = pin = el("pin").value = el("typing").value = "";
+  save("rltv_device","");
+  save("rltv_companion_pin","");
+  connection(false,"Pair phone");
+}
+async function post(payload, auth = {device, pin}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), payload.kind === "remote" ? 3500 : 9000);
+  try {
+    const headers = {"Content-Type":"application/json","X-RLTV-Presence":"socket"};
+    if (auth.device) headers["X-RLTV-Device"] = auth.device;
+    else if (auth.pin) headers["X-RLTV-Companion-Pin"] = auth.pin;
+    const res = await fetch("/api/companion/action", { method:"POST", headers,
+      cache:"no-store", signal:controller.signal, body:JSON.stringify(payload) });
+    const data = await res.json();
+    return {...data, forbidden:res.status === 403};
+  } catch {
+    return {offline:true, message:"TV unavailable. Check Wi-Fi and try again."};
+  } finally { clearTimeout(timer); }
+}
+// Presence is separate from commands. Existing remotes can keep using POST.
+let socket = null, retry = 0, delay = 700, tvName = "RLTV", announcePair = false;
+function retryPresence() {
+  if ((!device && !pin) || document.hidden) return;
+  clearTimeout(retry);
+  connection(false, "Reconnecting…");
+  retry = setTimeout(() => connect(), delay);
+  delay = Math.min(12000, delay * 2);
+}
+function pausePresence() {
+  clearTimeout(retry);
+  const old = socket;
+  socket = null;
+  if (old) old.close();
+}
+function watchPresence() {
+  if (!device || socket || document.hidden) return;
+  clearTimeout(retry);
+  const endpoint = new URL("/api/companion/action", location.href);
+  endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = socket = new WebSocket(endpoint);
+  const timeout = setTimeout(() => { if (socket === ws) ws.close(); }, 6000);
+  ws.onopen = () => { if (socket === ws) ws.send(device); };
+  ws.onmessage = () => {
+    clearTimeout(timeout);
+    if (socket !== ws) return;
+    delay = 700;
+    connection(true, tvName);
+    if (sheet.open && !el("pair").hidden) sheet.close();
+    if (announcePair) notify("Connected to " + tvName);
+    announcePair = false;
+  };
+  ws.onclose = event => {
+    clearTimeout(timeout);
+    if (socket !== ws) return;
+    socket = null;
+    if (event.code === 4003) { clearPair(); show("pair"); return; }
+    retryPresence();
+  };
+}
+let checking = false;
+async function connect(code, manual) {
+  if (checking) return;
+  if (!code && !manual && !device && !pin) { connection(false,"Pair phone"); show("pair"); return; }
+  clearTimeout(retry);
+  checking = true;
+  const current = generation;
+  try {
+    let result = await post(code ? {kind:"pair",ticket:code} : {kind:manual || (!device && pin) ? "enroll" : "status"},
+      manual ? {pin:manual} : {device, pin});
+    if (code && result.forbidden && (device || pin)) result = await post({kind:"status"});
+    if (generation !== current) return;
+    if (!result.ok) {
+      if (result.forbidden) clearPair();
+      else if (!code && !manual && (device || pin)) { retryPresence(); return; }
+      else connection(false,"Reconnect");
+      show("pair");
+      notify(result.message || "Scan the current QR code.");
+      return;
     }
-    function sendKey(action) { post("/api/companion/action", { kind: "remote", action }); }
-    function sendCast() {
-      const url = document.getElementById("castUrl").value.trim();
-      if (url) post("/api/companion/action", { kind: "cast_url", url });
+    if (result.device || manual) {
+      device = result.device || "";
+      pin = device ? "" : manual || "";
+      save("rltv_device",device);
+      save("rltv_companion_pin",pin);
     }
-    function sendVoice() {
-      const text = document.getElementById("voiceCmd").value.trim();
-      if (text) post("/api/companion/action", { kind: "voice_command", text });
+    el("pin").value = "";
+    tvName = result.name || "RLTV";
+    if (code || manual) announcePair = true;
+    if (!socket) {
+      connection(false, "Connecting…");
+      watchPresence();
     }
-  </script>
+  } finally { checking = false; }
+}
+function send(payload, repeat = false) {
+  if (!connected) {
+    if (!checking && !socket) connect();
+    return;
+  }
+  if ((repeat && pending) || pending >= 5) return;
+  const current = generation;
+  const started = Date.now();
+  pending++;
+  queue = queue.then(async () => {
+    if (!connected || current !== generation || Date.now() - started > 1000) return;
+    const result = await post(payload);
+    if (current !== generation) return;
+    if (result.forbidden) { clearPair(); show("pair"); }
+    if (result.offline) { pausePresence(); retryPresence(); stop(); }
+    if (result.ok && payload.kind === "pointer") return;
+    if (result.ok && payload.kind === "keyboard") {
+      if (payload.op === "insert" && el("typing").value === payload.text) el("typing").value = "";
+      if (sheet.open && !el("keyboard").hidden) notify("Sent to TV");
+      return;
+    }
+    if (result.ok && payload.kind !== "remote") sheet.close();
+    if (!result.ok || payload.kind !== "remote") notify(result.message || (result.ok ? "Sent" : "Try again"));
+  }).finally(() => {
+    pending--;
+    if (!pending && motion && !frame) frame = requestAnimationFrame(flush);
+  });
+}
+function press(key, repeat) {
+  if (!repeat && navigator.vibrate) navigator.vibrate(9);
+  send({kind:"remote",action:key},repeat);
+}
+let timer, active, touch;
+function stop() {
+  clearTimeout(timer);
+  if (active) active.classList.remove("pressed");
+  active = touch = null;
+}
+const arrows = ["UP","DOWN","LEFT","RIGHT"];
+for (const button of document.querySelectorAll("[data-key]")) {
+  const key = button.dataset.key;
+  const repeatable = [...arrows,"VOL_UP","VOL_DOWN"].includes(key);
+  button.oncontextmenu = e => e.preventDefault();
+  button.onpointerdown = e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    stop();
+    active = button;
+    button.classList.add("pressed");
+    button.setPointerCapture(e.pointerId);
+    if (repeatable) {
+      press(key);
+      const tick = () => {
+        if (active !== button || !connected || document.hidden) return;
+        press(key, true);
+        timer = setTimeout(tick, key.startsWith("VOL") ? 170 : 122);
+      };
+      timer = setTimeout(tick, 405);
+    }
+  };
+  button.onclick = e => { if (!repeatable || e.detail === 0) press(key); };
+}
+for (const event of ["pointercancel","pointerup","lostpointercapture","blur","pagehide"])
+  window.addEventListener(event,stop);
+document.addEventListener("visibilitychange", () => {
+  stop();
+  if (document.hidden) {
+    pausePresence();
+    if (device) connection(false, "Reconnecting…");
+  } else if (device || pin) connect();
+});
+window.addEventListener("pagehide", pausePresence);
+window.addEventListener("pageshow", e => { if (e.persisted && (device || pin)) connect(); });
+window.addEventListener("online", () => { if (!socket && (device || pin)) connect(); });
+window.addEventListener("storage", e => {
+  if (e.key !== "rltv_device" || device === e.newValue) return;
+  pausePresence();
+  generation++;
+  device = e.newValue || "";
+  pin = "";
+  connect();
+});
+// Combine movement while a packet is in flight. Keep clicks and text in order.
+const fingers = new Map();
+let motion = null, frame = 0, scrolling = false, moved = false, wheel = 0, began = 0;
+const pad = el("track");
+function flush() {
+  frame = 0;
+  if (!motion) return;
+  if (pending) return; // send() schedules a flush on completion.
+  const next = motion;
+  motion = null;
+  send(next);
+}
+function accumulate(op, dx, dy) {
+  if (!dx && !dy) return;
+  if (motion && motion.op !== op) finishMotion();
+  const cap = op === "scroll" ? 8 : 2048;
+  const clamp = n => Math.max(-cap, Math.min(cap, n));
+  motion = {kind:"pointer",op,dx:clamp((motion?.dx || 0) + dx),dy:clamp((motion?.dy || 0) + dy)};
+  if (!frame) frame = requestAnimationFrame(flush);
+}
+function finishMotion() {
+  if (frame) cancelAnimationFrame(frame);
+  frame = 0;
+  const next = motion;
+  motion = null;
+  if (next) send(next);
+}
+function resetPad() {
+  fingers.clear();
+  cancelAnimationFrame(frame);
+  frame = 0;
+  motion = null;
+  pad.classList.remove("touching");
+}
+function clickPad(op) {
+  finishMotion();
+  if (navigator.vibrate) navigator.vibrate(8);
+  send({kind:"pointer",op});
+}
+pad.oncontextmenu = e => e.preventDefault();
+pad.onpointerdown = e => {
+  if (e.button !== 0) return;
+  pad.setPointerCapture(e.pointerId);
+  if (!fingers.size) {
+    moved = scrolling = false;
+    wheel = 0;
+    began = performance.now();
+  }
+  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if (fingers.size > 1) scrolling = true;
+  pad.classList.add("touching");
+};
+pad.onpointermove = e => {
+  const prev = fingers.get(e.pointerId);
+  if (!prev) return;
+  const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+  if (!moved && Math.hypot(dx,dy) < 3) return;
+  moved = true;
+  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if (scrolling) {
+    if (fingers.size !== 2) return;
+    wheel += dy / 44;
+    const ticks = Math.trunc(wheel);
+    wheel -= ticks;
+    accumulate("scroll",0,ticks);
+  } else {
+    const gain = 1.6 + Math.min(Math.hypot(dx,dy) / 4, 3.6);
+    accumulate("move",Math.round(dx*gain),Math.round(dy*gain));
+  }
+};
+pad.onpointerup = e => {
+  if (!fingers.delete(e.pointerId) || fingers.size) return;
+  pad.classList.remove("touching");
+  if (!moved && performance.now() - began < 450) clickPad(scrolling ? "right" : "click");
+  else finishMotion();
+};
+pad.onpointercancel = resetPad;
+pad.onlostpointercapture = e => { if (fingers.has(e.pointerId)) resetPad(); };
+pad.onclick = e => { if (!e.detail) clickPad("click"); };
+window.addEventListener("blur",resetPad);
+document.addEventListener("visibilitychange",resetPad);
+el("leftClick").onclick = () => clickPad("click");
+el("rightClick").onclick = () => clickPad("right");
+
+function mode(id) {
+  resetPad();
+  for (const [i,b] of ["buttons","gestures","mouse"].entries()) {
+    el(["pad","swipe","touchpad"][i]).hidden = i !== id;
+    el(b).setAttribute("aria-pressed",String(i === id));
+  }
+  save("rltv_swipe",["","yes","mouse"][id]);
+}
+el("buttons").onclick = () => mode(0);
+el("gestures").onclick = () => mode(1);
+el("mouse").onclick = () => mode(2);
+mode(read("rltv_swipe") === "mouse" ? 2 : read("rltv_swipe") === "yes" ? 1 : 0);
+
+function typeOnTV(op) {
+  const input = el("typing");
+  if (op === "backspace" && input.value) {
+    const end = input.selectionEnd, pos = input.selectionStart;
+    const start = pos < end ? pos : pos - (Array.from(input.value.slice(0,pos)).pop()?.length || 0);
+    input.setRangeText("", start, end, "end");
+    input.focus();
+    return;
+  }
+  const text = input.value;
+  if (op === "insert" && !text) return input.focus();
+  if (op === "enter" && text) return notify("Send your text before pressing Enter.");
+  if (pending) return notify("Wait for the previous action.");
+  el("status").textContent = "";
+  send({kind:"keyboard",op,text:op === "insert" ? text : ""});
+  input.focus();
+}
+el("keyboard").onsubmit = e => { e.preventDefault(); typeOnTV("insert"); };
+el("erase").onclick = () => typeOnTV("backspace");
+el("enter").onclick = () => typeOnTV("enter");
+sheet.addEventListener("close", () => { el("typing").value = ""; });
+const area = el("swipe");
+area.onpointerdown = e => {
+  if (!e.isPrimary || e.button !== 0) return;
+  area.setPointerCapture(e.pointerId);
+  touch = {x:e.clientX,y:e.clientY,moved:false};
+};
+area.onpointermove = e => {
+  if (!touch || !e.isPrimary) return;
+  const dx = e.clientX-touch.x, dy = e.clientY-touch.y;
+  if (Math.max(Math.abs(dx),Math.abs(dy)) < (touch.moved ? 42 : 24)) return;
+  press(Math.abs(dx) > Math.abs(dy) ? (dx>0 ? "RIGHT" : "LEFT") : (dy>0 ? "DOWN" : "UP"));
+  touch = {x:e.clientX,y:e.clientY,moved:true};
+};
+area.onpointerup = () => { if (touch && !touch.moved) press("OK"); };
+area.onclick = e => { if (!e.detail) press("OK"); };
+for (const b of document.querySelectorAll("[data-sheet]")) b.onclick = () => show(b.dataset.sheet);
+document.querySelector(".close").onclick = () => sheet.close();
+el("pair").onsubmit = e => { e.preventDefault(); connect(null,el("pin").value); };
+el("forget").onclick = async () => {
+  if (device) await post({kind:"forget"});
+  clearPair();
+  show("pair");
+};
+el("cast").onsubmit = e => { e.preventDefault(); send({kind:"cast_url",url:el("link").value.trim()}); };
+el("command").onsubmit = e => { e.preventDefault(); send({kind:"voice_command",text:el("text").value.trim()}); };
+// Scanning again may navigate the existing tab by fragment only.
+window.addEventListener("hashchange", () => {
+  if (location.hash.length > 1) location.reload();
+});
+connect(ticket);
+</script>
 </body>
 </html>

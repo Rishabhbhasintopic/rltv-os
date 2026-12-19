@@ -1,3 +1,4 @@
+import { PhoneSettingsCode } from "../components/PhoneRemote";
 import React, { useEffect, useState } from "react";
 import {
   Cpu,
@@ -77,16 +78,32 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
   const [haToken, setHaToken] = useState("");
   const [haEntities, setHaEntities] = useState<SmartHomeEntity[]>([]);
   const [haFeedback, setHaFeedback] = useState("");
+
+  const [resetPending, setResetPending] = useState(false);
+  useEffect(() => {
+    if (!resetPending) return;
+    const timer = window.setTimeout(() => setResetPending(false), 6000);
+    return () => window.clearTimeout(timer);
+  }, [resetPending]);
   const [tvName, setTvName] = useState("RLTV Living Room TV");
 
   useEffect(() => {
+    setResetPending(false);
     if (panel === "applications") {
       v11Bridge.listManagedApps().then((r) => setManagedApps(Array.isArray(r?.apps) ? r.apps : []));
-    } else if (panel === "streaming" || panel === "connectivity") {
-      v11Bridge.getStreamingDiagnostics(panel === "connectivity" ? "youtube" : streamSvc).then((d) => {
-        setStreamDiag(d);
-        if (d?.youtubeConnectivity?.tvDisplayName) setTvName(d.youtubeConnectivity.tvDisplayName);
+    } else if (panel === "connectivity") {
+      // Local pairing must work even if the TV cannot reach streaming services.
+      let live = true;
+      v11Bridge.updateConnectivityConfig({}).then(config => {
+        if (!live || !config?.companionPin) return;
+        setStreamDiag({ youtubeConnectivity: config });
+        setTvName(config.tvDisplayName);
       });
+      return () => { live = false; };
+    } else if (panel === "streaming") {
+      let live = true;
+      v11Bridge.getStreamingDiagnostics(streamSvc).then(d => { if (live) setStreamDiag(d); });
+      return () => { live = false; };
     } else if (panel === "voice") {
       v11Bridge.getVoiceStatus().then(setVoiceStatus);
     } else if (panel === "smarthome") {
@@ -300,8 +317,7 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
               <p><strong>Official TV Code Pairing:</strong> {streamDiag.youtubeConnectivity.leanbackPairingInstructions}</p>
               <p className={subCls}><strong>Google Cast Receiver Notice:</strong> {streamDiag.youtubeConnectivity.nativeGoogleCastExplanation}</p>
               <div className="pt-1 flex flex-wrap items-center gap-3">
-                <span>RLTV Phone Companion: <strong className="font-mono">{streamDiag.youtubeConnectivity.companionUrl}</strong></span>
-                <span>Pairing PIN: <strong className="font-mono text-emerald-300">{streamDiag.youtubeConnectivity.companionPin}</strong></span>
+                Scan the QR code beside the day/night button to control RLTV with your phone.
               </div>
             </div>
           )}
@@ -453,31 +469,20 @@ export const V11SettingsPanels: React.FC<V11PanelSharedProps & { panel: string }
           <div className="text-sm font-bold flex items-center gap-2">
             <Smartphone className="w-4 h-4 text-indigo-400" /> RLTV Phone Companion Web Remote
           </div>
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="p-3.5 rounded-xl bg-black/25 border border-white/10">
-              <div className={subCls}>Open on your phone browser (same Wi-Fi)</div>
-              <div data-testid="companion-url-text" className="font-mono text-sm font-bold mt-1 text-indigo-300">
-                {yc?.companionUrl || "http://<TV-IP>:8765/companion"}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-black/25 border border-white/10 flex items-center justify-between">
-              <div>
-                <div className={subCls}>4-Digit Pairing PIN</div>
-                <div data-testid="companion-pin-text" className="font-mono text-xl font-black mt-0.5 text-emerald-400">
-                  {yc?.companionPin || "----"}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await v11Bridge.updateConnectivityConfig({ rotatePin: true });
-                  v11Bridge.getStreamingDiagnostics("youtube").then(setStreamDiag);
-                  onToast("Generated new Companion pairing PIN");
-                }}
-                className="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-semibold"
-              >
-                Rotate PIN
-              </button>
+          <div className="phone-settings">
+            <PhoneSettingsCode/>
+            <div>
+              <p>Connect to the same network and scan to pair. Each code works once.</p>
+              <p className={subCls}>Manual PIN for an open remote</p>
+              <strong data-testid="companion-pin-text">{yc?.companionPin || "----"}</strong>
+              <button type="button" data-focus-id="reset-phones" onBlur={() => setResetPending(false)} onClick={async () => {
+                if (!resetPending) { setResetPending(true); return; }
+                setResetPending(false);
+                const result = await v11Bridge.updateConnectivityConfig({ rotatePin: true });
+                if (!result.companionPin) { onToast("Could not reset pairing"); return; }
+                setStreamDiag((old: any) => ({ ...old, youtubeConnectivity: { ...old?.youtubeConnectivity, ...result } }));
+                onToast("Phones disconnected and PIN changed");
+              }}>{resetPending ? "Press again to disconnect everyone" : "Disconnect all phones & change PIN"}</button>
             </div>
           </div>
 

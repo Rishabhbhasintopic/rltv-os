@@ -1,3 +1,4 @@
+import { listenForTyping } from "../services/phoneTyping";
 import React, { useState, useEffect } from "react";
 import { Delete, Eye, EyeOff, Search, Check, X } from "lucide-react";
 
@@ -72,6 +73,19 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
       setShowPassword(false);
     }
   }, [visible, initialValue]);
+
+  useEffect(() => {
+    if (!visible) return;
+    return listenForTyping(({op, text}) => {
+      if (op === "enter") {
+        onCommit(value, fieldType === "search" ? "search" : "done");
+        return;
+      }
+      const next = op === "insert" ? value + text : Array.from(value).slice(0, -1).join("");
+      setValue(next);
+      onValueChange?.(next);
+    });
+  }, [visible, value, fieldType, onCommit, onValueChange]);
 
   if (!visible) return null;
 

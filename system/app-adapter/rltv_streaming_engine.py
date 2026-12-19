@@ -246,7 +246,8 @@ class StreamingEngine:
         return pin
 
     def rotate_companion_pin(self) -> str:
-        pin = f"{secrets.randbelow(9000) + 1000}"
+        old = int(self.get_companion_pin())
+        pin = str(1000 + (old - 1000 + 1 + secrets.randbelow(8999)) % 9000)
         self.db.set_kv("connectivity", "companion_pin", pin)
         return pin
 
