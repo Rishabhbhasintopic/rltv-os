@@ -1,3 +1,5 @@
+import { DisplayPreferences } from "../services/displayPreferences";
+import { DisplayPreferencesPanel } from "./DisplayPreferencesPanel";
 import { PhoneSettingsEntry } from "../components/PhoneRemote";
 import React, { useState, useEffect, useCallback } from "react";
 import {
@@ -113,6 +115,8 @@ interface SettingsScreenProps {
   brightnessBackend: "ddcutil" | "software";
   wallpaperLight: string;
   wallpaperDark: string;
+  displayPreferences?: DisplayPreferences;
+  onChangeDisplayPreferences?: (patch: Partial<DisplayPreferences>) => void;
   screensaverTimeoutSeconds: number;
   lastKeyEvent: RemoteKeyEventLog | null;
   customBindings: Record<string, CustomKeyBinding>;
@@ -198,6 +202,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   brightnessBackend,
   wallpaperLight,
   wallpaperDark,
+  displayPreferences,
+  onChangeDisplayPreferences,
   screensaverTimeoutSeconds,
   lastKeyEvent,
   customBindings,
@@ -560,6 +566,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <PanelBoundary>
         {category === "screensaver" && <AmbientStudio previewVisible={previewVisible} config={homeConfig} save={onSaveHomeConfig}
             wallpaper={getWallpaperById(theme, isDark ? wallpaperDark : wallpaperLight)}
+            reduceMotion={displayPreferences?.reduceMotion}
             timeout={screensaverTimeoutSeconds} setTimeoutSeconds={onChangeScreensaverTimeout}
             start={onPreviewScreensaver} weather={weather} audioSink={telemetry.activeAudioSink}
             wifiSsid={telemetry.wifiSsid} ipAddress={telemetry.ipAddress}
@@ -908,6 +915,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </div>
             </div>
 
+            {displayPreferences && onChangeDisplayPreferences && (
+              <DisplayPreferencesPanel value={displayPreferences} onChange={onChangeDisplayPreferences}/>
+            )}
+
             {/* Overscan Margin */}
             <div>
               <div className={`text-sm font-semibold mb-3 ${isDark ? "text-zinc-200" : "text-zinc-800"}`}>
@@ -920,7 +931,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     type="button"
                     data-focus-id={`display-overscan-${px}`}
                     data-focus-scope="root"
-                    data-focus-row={6}
+                    data-focus-row={8}
                     data-focus-col={idx + 1}
                     onClick={() => onChangeOverscan(px)}
                     className={`py-3.5 rounded-2xl text-sm font-semibold border tv-spring ${

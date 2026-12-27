@@ -15,6 +15,7 @@ type Props = {
   ipAddress?: string;
   audioSink?: string;
   preview?: boolean;
+  reduceMotion?: boolean;
   onWake?: () => void;
 };
 
@@ -131,6 +132,8 @@ function Detail({ mode, weather, wifiSsid, isOnline, ipAddress, audioSink, now }
 function Scene(props: Props) {
   const { mode = "clock_waves", wallpaper, preview = false } = props;
   const prefs = preferences(props.settings);
+  const reduceMotion = !!props.reduceMotion || !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const motion = reduceMotion ? "still" : prefs.motion;
   const [now, setNow] = useState(() => new Date());
   const [slide, setSlide] = useState(0);
   useEffect(() => {
@@ -139,28 +142,28 @@ function Scene(props: Props) {
   }, []);
   useEffect(() => {
     setSlide(0);
-    if (prefs.rotation === "off") return;
+    if (prefs.rotation === "off" || reduceMotion) return;
     const interval = {minute: 1, five: 5, fifteen: 15}[prefs.rotation];
     const timer = setInterval(() => setSlide(i => i + 1), interval * 60000);
     return () => clearInterval(timer);
-  }, [prefs.rotation, prefs.scene]);
+  }, [prefs.rotation, prefs.scene, reduceMotion]);
   const scene = scenes[(scenes.indexOf(prefs.scene) + slide) % scenes.length];
   const h = now.getHours();
   const hour = prefs.format === "twelve" ? h % 12 || 12 : pad(h);
-  const position = prefs.position === "drift" ? ["left", "center", "right", "center"][Math.floor(now.getTime() / 90000) % 4] : prefs.position;
+  const position = prefs.position === "drift" ? (reduceMotion ? "center" : ["left", "center", "right", "center"][Math.floor(now.getTime() / 90000) % 4]) : prefs.position;
   const time = now.getTime() / 75000;
   const minimal = mode === "minimal_clock";
   return <div className={preview ? "ambient-view ambient-mini" : "ambient-view ambient-full"}
       role={preview ? undefined : "dialog"} aria-label={preview ? undefined : "Screensaver"}
       data-testid={preview ? "ambient-preview" : "ambient-screensaver"} onClick={props.onWake}
-      data-position={position} data-motion={prefs.motion} data-screensaver-mode={mode} data-scene={scene}>
+      data-position={position} data-motion={motion} data-screensaver-mode={mode} data-scene={scene}>
     <div className="ambient-art" style={{opacity: {full:1, soft:.6, dim:.3}[prefs.brightness]}}>
       {slide > 0 && <img key={slide - 1} src={imageFor(scenes[(scenes.indexOf(scene) + scenes.length - 1) % scenes.length], wallpaper.src)} alt=""/>}
       <img key={slide} src={imageFor(scene, wallpaper.src)} alt=""/>
       {mode !== "scenic" && <div className="ambient-shade"/>}
-      {!minimal && <Atmosphere scene={scene} motion={prefs.motion} preview={preview}/>}
+      {!minimal && <Atmosphere scene={scene} motion={motion} preview={preview}/>}
       {mode !== "scenic" && <div className="ambient-clock" data-face={prefs.face} data-size={prefs.size}
-          style={{transform: prefs.motion === "still" ? undefined : `translate(${Math.sin(time) * 1.5}cqw, ${Math.cos(time) * 2.2}cqw)`}}>
+          style={{transform: motion === "still" ? undefined : `translate(${Math.sin(time) * 1.5}cqw, ${Math.cos(time) * 2.2}cqw)`}}>
         {!minimal && prefs.date !== "off" && <p data-testid={preview ? undefined : "screensaver-clock-date"}>
           {now.toLocaleDateString([], { weekday: prefs.date === "short" ? "short" : "long", day: "numeric", month: prefs.date === "short" ? "short" : "long" })}
         </p>}

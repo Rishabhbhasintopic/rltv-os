@@ -1,0 +1,26 @@
+.display-preference-button {
+  border: 1px solid currentColor;
+  border-radius: 0.75rem;
+  padding: 0.65rem 1rem;
+  font-weight: 600;
+}
+.display-preference-button[aria-pressed="true"] {
+  background: #e2e8f0;
+  color: #172033;
+}
+[data-reduced-motion="true"] *,
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-testid="rltv-root"] *,
+  [data-testid="rltv-root"] *::before,
+  [data-testid="rltv-root"] *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,3 +1,4 @@
+import { DisplayPreferences, readDisplayPreferences, saveDisplayPreferences, formatHomeClock } from "./services/displayPreferences";
 import { listenForTyping } from "./services/phoneTyping";
 import { PhoneButton, PhoneDialog, PhoneProvider } from "./components/PhoneRemote";
 import { playCue, soundsEnabled, SOUNDS_KEY } from "./services/navigationSounds";
@@ -291,6 +292,10 @@ export const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [standby, setStandby] = useState(false);
   const [osdToast, setOsdToast] = useState<string>("");
+  const [displayPreferences, setDisplayPreferences] = useState(readDisplayPreferences);
+  const changeDisplayPreferences = useCallback((patch: Partial<DisplayPreferences>) => {
+    setDisplayPreferences(current => ({ ...current, ...patch }));
+  }, []);
   const [clockText, setClockText] = useState<string>("");
   const [dateText, setDateText] = useState<string>("");
   const [lastKeyEvent, setLastKeyEvent] = useState<RemoteKeyEventLog | null>(null);
@@ -640,13 +645,21 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    saveDisplayPreferences(displayPreferences);
+  }, [displayPreferences]);
+
+  useEffect(() => {
     const updateClock = () => {
       const now = new Date();
-      setClockText(now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }));
+      setClockText(formatHomeClock(now, displayPreferences.clockFormat));
       setDateText(now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }));
     };
     updateClock();
     const timer = setInterval(updateClock, 15000);
+    return () => clearInterval(timer);
+  }, [displayPreferences.clockFormat]);
+
+  useEffect(() => {
     refreshTelemetry();
     const telemetryTimer = setInterval(refreshTelemetry, 5000);
     systemBridge.connectWebSocket();
@@ -685,7 +698,6 @@ export const App: React.FC = () => {
       }
     });
     return () => {
-      clearInterval(timer);
       clearInterval(telemetryTimer);
       unsubVol();
       unsubTheme();
@@ -1330,6 +1342,7 @@ export const App: React.FC = () => {
     <PhoneProvider address={telemetry.ipAddress} config={homeConfig} open={setPhoneOpen} save={handleSaveHomeConfig}>
     <div
       data-testid="rltv-root"
+      data-reduced-motion={displayPreferences.reduceMotion}
       onClickCapture={clickCue}
       data-theme={theme}
       data-view={activeTab}
@@ -1808,6 +1821,8 @@ export const App: React.FC = () => {
               wallpaperDark={wallpaperDark}
               weather={weather}
               previewVisible={!screensaverActive && !overlayOpen}
+              displayPreferences={displayPreferences}
+              onChangeDisplayPreferences={changeDisplayPreferences}
               screensaverTimeoutSeconds={screensaverTimeoutSeconds}
               lastKeyEvent={lastKeyEvent}
               customBindings={customBindings}
@@ -1966,6 +1981,7 @@ export const App: React.FC = () => {
 
       {/* Living-Room Ambient Dashboard Screensaver (8 Configurable Modes) */}
       <AmbientScreensaver
+        reduceMotion={displayPreferences.reduceMotion}
         visible={screensaverActive}
         settings={homeConfig.ambient}
         audioSink={telemetry.activeAudioSink}
