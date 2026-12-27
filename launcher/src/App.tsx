@@ -1,3 +1,4 @@
+import { useSleepTimer } from "./services/useSleepTimer";
 import { listenForTyping } from "./services/phoneTyping";
 import { PhoneButton, PhoneDialog, PhoneProvider } from "./components/PhoneRemote";
 import { playCue, soundsEnabled, SOUNDS_KEY } from "./services/navigationSounds";
@@ -307,6 +308,13 @@ export const App: React.FC = () => {
   const isHeroFav = favorites.includes(heroApp.id);
 
   const showToast = useCallback((msg: string) => setOsdToast(msg), []);
+
+  const expireSleepTimer = useCallback(() => {
+    void systemBridge.executeRemoteTask("system:tv_power_off").then((result) => {
+      if (!result.ok) showToast("Sleep timer: TV standby unavailable");
+    }).catch(() => showToast("Sleep timer: TV standby unavailable"));
+  }, [showToast]);
+  const sleepTimer = useSleepTimer(expireSleepTimer);
 
   const syncFocus = useCallback((id: string) => {
     if (id) {
@@ -1808,6 +1816,8 @@ export const App: React.FC = () => {
               wallpaperDark={wallpaperDark}
               weather={weather}
               previewVisible={!screensaverActive && !overlayOpen}
+              sleepTimerRemainingSeconds={sleepTimer.remainingSeconds}
+              onSelectSleepTimer={sleepTimer.selectMinutes}
               screensaverTimeoutSeconds={screensaverTimeoutSeconds}
               lastKeyEvent={lastKeyEvent}
               customBindings={customBindings}

@@ -1,3 +1,4 @@
+import { SLEEP_TIMER_MINUTES } from "../services/useSleepTimer";
 import { PhoneSettingsEntry } from "../components/PhoneRemote";
 import React, { useState, useEffect, useCallback } from "react";
 import {
@@ -113,6 +114,8 @@ interface SettingsScreenProps {
   brightnessBackend: "ddcutil" | "software";
   wallpaperLight: string;
   wallpaperDark: string;
+  sleepTimerRemainingSeconds?: number;
+  onSelectSleepTimer?: (minutes: number) => void;
   screensaverTimeoutSeconds: number;
   lastKeyEvent: RemoteKeyEventLog | null;
   customBindings: Record<string, CustomKeyBinding>;
@@ -198,6 +201,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   brightnessBackend,
   wallpaperLight,
   wallpaperDark,
+  sleepTimerRemainingSeconds = 0,
+  onSelectSleepTimer,
   screensaverTimeoutSeconds,
   lastKeyEvent,
   customBindings,
@@ -908,6 +913,37 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </div>
             </div>
 
+            {onSelectSleepTimer && (
+              <div data-testid="sleep-timer-settings" className={`p-4 rounded-2xl border space-y-3 ${tileBg}`}>
+                <div>
+                  <h3 className={`text-sm font-semibold flex items-center gap-2 ${titleCls}`}>
+                    <Clock className="w-4 h-4" /> TV sleep timer
+                  </h3>
+                  <p className={`text-xs mt-0.5 ${subCls}`}>
+                    {sleepTimerRemainingSeconds > 0
+                      ? `Standby in ${Math.floor(sleepTimerRemainingSeconds / 60)}:${String(sleepTimerRemainingSeconds % 60).padStart(2, "0")}`
+                      : "Off"} · Sends the existing TV standby command when time is up.
+                  </p>
+                </div>
+                <div className="grid grid-cols-6 gap-2">
+                  {[0, ...SLEEP_TIMER_MINUTES].map((minutes, idx) => (
+                    <button
+                      key={minutes}
+                      type="button"
+                      data-focus-id={`display-sleep-timer-${minutes}`}
+                      data-focus-scope="root"
+                      data-focus-row={6}
+                      data-focus-col={idx + 1}
+                      onClick={() => onSelectSleepTimer(minutes)}
+                      className={`py-2.5 rounded-xl text-xs font-semibold border tv-spring ${tileBg}`}
+                    >
+                      {minutes === 0 ? "Cancel / Off" : `${minutes} min`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Overscan Margin */}
             <div>
               <div className={`text-sm font-semibold mb-3 ${isDark ? "text-zinc-200" : "text-zinc-800"}`}>
@@ -920,7 +956,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     type="button"
                     data-focus-id={`display-overscan-${px}`}
                     data-focus-scope="root"
-                    data-focus-row={6}
+                    data-focus-row={7}
                     data-focus-col={idx + 1}
                     onClick={() => onChangeOverscan(px)}
                     className={`py-3.5 rounded-2xl text-sm font-semibold border tv-spring ${
