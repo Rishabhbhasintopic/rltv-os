@@ -1,0 +1,47 @@
+html:has([data-text-size="large"]) {
+  font-size: clamp(10.35px, min(1.198vw, 2.13vh), 55.2px);
+}
+[data-palette="classic"] { --community-accent: #ffa45e; }
+[data-palette="amoled"] { --community-accent: #ffffff; }
+[data-palette="ocean"] { --community-accent: #38bdf8; }
+[data-palette="sunset"] { --community-accent: #fb7185; }
+[data-theme="dark"][data-palette="amoled"] {
+  --surface: #000; --tile: #101010; --ink: #fff; --hint: #d4d4d4; --edge: #ffffff45;
+  background-color: #000 !important;
+}
+[data-theme="dark"][data-palette="amoled"] .settings-backdrop { background: #000; }
+[data-theme="dark"][data-palette="ocean"] { --surface: #082535; --tile: #103448; --edge: #74d6ff40; }
+[data-theme="dark"][data-palette="sunset"] { --surface: #301a2b; --tile: #452439; --edge: #ff9aaa40; }
+[data-palette] [data-focus-id][data-focused="true"] {
+  outline: .2rem solid var(--community-accent) !important;
+  outline-offset: .12rem;
+}
+[data-high-contrast="true"] {
+  --surface: #000 !important; --tile: #101010 !important; --ink: #fff !important;
+  --hint: #fff !important; --edge: #fff !important; --community-accent: #ffdf00 !important;
+}
+[data-high-contrast="true"] .settings-backdrop { background: #000; }
+[data-high-contrast="true"] { background-color: #000 !important; }
+[data-high-contrast="true"] .settings-body,
+[data-high-contrast="true"] .settings-body section,
+[data-high-contrast="true"] .settings-body .border:not(button) {
+  background-color: #000 !important; color: #fff !important; border-color: #fff !important;
+}
+[data-high-contrast="true"] .settings-body :is(h1, h2, h3, p, span, label) { color: #fff !important; }
+[data-high-contrast="true"] .settings-body button,
+[data-high-contrast="true"] .tv-shell nav button {
+  border: 2px solid #fff !important; background: #000 !important; color: #fff !important;
+}
+[data-high-contrast="true"] button[aria-pressed="true"] { border-color: #ffdf00 !important; }
+[data-high-contrast="true"] .welcome,
+[data-high-contrast="true"] .feature p {
+  background: #000 !important; color: #fff !important; text-shadow: none !important;
+}
+.watchlist-screen { padding: 1rem; color: var(--ink); }
+.watchlist-screen button, .watchlist-item {
+  border: 1px solid var(--edge); background: var(--tile); border-radius: .8rem; padding: .65rem 1rem;
+}
+.watchlist-screen button[aria-pressed="true"] { background: var(--selected); color: var(--on-selected); }
+.watchlist-screen button:disabled { opacity: .5; }
+.watchlist-item h2 { font-weight: 750; }
+.weather-condition { white-space: nowrap; }

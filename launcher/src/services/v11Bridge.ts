@@ -384,19 +384,19 @@ export const v11Bridge = {
     reqJson<{ ok: boolean; items?: WatchlistItem[]; message?: string }>(
       "/api/watchlist",
       { method: "POST", body: JSON.stringify(payload) },
-      { ok: true }
+      { ok: false, message: "Watchlist unavailable" }
     ),
   updateWatchlist: (id: string, payload: Record<string, unknown>) =>
     reqJson<{ ok: boolean; items?: WatchlistItem[] }>(
       `/api/watchlist/${encodeURIComponent(id)}`,
       { method: "POST", body: JSON.stringify(payload) },
-      { ok: true }
+      { ok: false }
     ),
   deleteWatchlist: (id: string) =>
     reqJson<{ ok: boolean; items?: WatchlistItem[] }>(
       `/api/watchlist/${encodeURIComponent(id)}`,
       { method: "DELETE" },
-      { ok: true }
+      { ok: false }
     ),
 
   // Signed App Store

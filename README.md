@@ -35,6 +35,11 @@ Already on 1.5.0 or later? Open **Settings → Software Updates → Stable** and
 
 ## Help improve RLTV
 
+New here? Read the [beginner guide](docs/BEGINNER-GUIDE.md) or use the
+[hardware and remote test sheet](docs/HARDWARE-TESTING.md) to report results.
+See [community display and media controls](docs/COMMUNITY-FEATURES.md) for
+weather, watchlist, display preferences and the TV sleep timer.
+
 - **Testers** can [report a working setup or a problem](https://github.com/Rishabhbhasintopic/rltv-os/issues/new?template=hardware.yml). Keep private information and pairing codes out of screenshots.
 - **Developers** can [run the launcher locally](#run-the-launcher-locally), trace a button press below and [open a pull request](CONTRIBUTING.md).
 - **Homelab builders** can [share the browser demo](https://rltv.rishabhslab.in/#demo) with someone who has a spare PC.

@@ -1,4 +1,8 @@
+import { CommunitySettingsPanel } from "./CommunitySettingsPanel";
+import { CommunityPreferences } from "../services/communityPreferences";
+import { translate } from "../services/translations";
 import { DisplayPreferences } from "../services/displayPreferences";
+import { SLEEP_TIMER_MINUTES } from "../services/useSleepTimer";
 import { DisplayPreferencesPanel } from "./DisplayPreferencesPanel";
 import { PhoneSettingsEntry } from "../components/PhoneRemote";
 import React, { useState, useEffect, useCallback } from "react";
@@ -115,6 +119,10 @@ interface SettingsScreenProps {
   brightnessBackend: "ddcutil" | "software";
   wallpaperLight: string;
   wallpaperDark: string;
+  communityPreferences?: CommunityPreferences;
+  onChangeCommunityPreferences?: (patch: Partial<CommunityPreferences>) => void;
+  sleepTimerRemainingSeconds?: number;
+  onSelectSleepTimer?: (minutes: number) => void;
   displayPreferences?: DisplayPreferences;
   onChangeDisplayPreferences?: (patch: Partial<DisplayPreferences>) => void;
   screensaverTimeoutSeconds: number;
@@ -202,6 +210,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   brightnessBackend,
   wallpaperLight,
   wallpaperDark,
+  communityPreferences,
+  onChangeCommunityPreferences,
+  sleepTimerRemainingSeconds = 0,
+  onSelectSleepTimer,
   displayPreferences,
   onChangeDisplayPreferences,
   screensaverTimeoutSeconds,
@@ -556,7 +568,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               onClick={() => { setCategory(cat.id); onFocusCategory(cat.id); }}
             >
               {cat.icon}
-              <span>{cat.label}</span>{active && <span aria-hidden="true" className="rail-mark"/>}
+              <span>{translate(communityPreferences?.language || "en", cat.label)}</span>{active && <span aria-hidden="true" className="rail-mark"/>}
             </button>
           );
         })}
@@ -916,9 +928,29 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
 
             {displayPreferences && onChangeDisplayPreferences && (
-              <DisplayPreferencesPanel value={displayPreferences} onChange={onChangeDisplayPreferences}/>
+              <DisplayPreferencesPanel value={displayPreferences} onChange={onChangeDisplayPreferences} language={communityPreferences?.language || "en"}/>
             )}
 
+            {onSelectSleepTimer && (
+              <section className={`p-4 rounded-2xl border space-y-3 ${tileBg}`} data-testid="sleep-timer-settings">
+                <h3>{translate(communityPreferences?.language || "en", "TV sleep timer")}</h3>
+                <p className="text-xs">{sleepTimerRemainingSeconds > 0
+                  ? `Standby in ${Math.floor(sleepTimerRemainingSeconds / 60)}:${String(sleepTimerRemainingSeconds % 60).padStart(2, "0")}`
+                  : "Off"} · Sends the TV standby command when time is up.</p>
+                <div className="grid grid-cols-6 gap-2">
+                  {[0, ...SLEEP_TIMER_MINUTES].map((minutes, idx) => (
+                    <button type="button" key={minutes} data-focus-id={`display-sleep-timer-${minutes}`}
+                      data-focus-scope="root" data-focus-row={9} data-focus-col={idx + 1}
+                      className="display-preference-button" onClick={() => onSelectSleepTimer(minutes)}>
+                      {minutes ? `${minutes} min` : "Off"}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+            {communityPreferences && onChangeCommunityPreferences && (
+              <CommunitySettingsPanel value={communityPreferences} onChange={onChangeCommunityPreferences}/>
+            )}
             {/* Overscan Margin */}
             <div>
               <div className={`text-sm font-semibold mb-3 ${isDark ? "text-zinc-200" : "text-zinc-800"}`}>
@@ -931,7 +963,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     type="button"
                     data-focus-id={`display-overscan-${px}`}
                     data-focus-scope="root"
-                    data-focus-row={8}
+                    data-focus-row={17}
                     data-focus-col={idx + 1}
                     onClick={() => onChangeOverscan(px)}
                     className={`py-3.5 rounded-2xl text-sm font-semibold border tv-spring ${
