@@ -13,8 +13,15 @@ mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/validate-iso.log"
 
 ISO_NAME="RL-TV-OS-${ISO_VERSION}-amd64.iso"
-ISO_PATH="${DIST_DIR}/${ISO_NAME}"
+ISO_DIR="$DIST_DIR"
+if [[ ${1:-} == --stable ]]; then
+    ISO_DIR="$DIST_DIR/$ISO_VERSION"
+fi
+ISO_PATH="${ISO_DIR}/${ISO_NAME}"
 SQUASHFS_PATH="${DIST_DIR}/iso-stage/live/filesystem.squashfs"
+if [[ ${1:-} == --stable ]]; then
+    SQUASHFS_PATH="$ISO_DIR/live.squashfs"
+fi
 
 log() {
     echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] [VALIDATE-ISO] $*" | tee -a "${LOG_FILE}"
@@ -39,13 +46,21 @@ main() {
     fi
 
     # 2. Checksum verification
-    log "2. Verifying SHA256 and MD5 checksums..."
-    (cd "${DIST_DIR}" && sha256sum -c "${ISO_NAME}.sha256" && md5sum -c "${ISO_NAME}.md5") 2>&1 | tee -a "${LOG_FILE}"
+    if [[ ${1:-} == --stable ]]; then
+        log "2. Verifying stable SHA-256 and boot entries..."
+        (cd "$ISO_DIR" && sha256sum -c "$ISO_NAME.sha256")
+        xorriso -indev "$ISO_PATH" -report_el_torito plain > "$LOG_DIR/boot-catalog.txt"
+        grep -q BIOS "$LOG_DIR/boot-catalog.txt"
+        grep -q UEFI "$LOG_DIR/boot-catalog.txt"
+    else
+        log "2. Verifying SHA256 and MD5 checksums..."
+        (cd "$ISO_DIR" && sha256sum -c "$ISO_NAME.sha256" && md5sum -c "$ISO_NAME.md5")
+    fi
 
     # 3. Inspect ISO9660 / El Torito Boot Catalog & Internal Tree via xorriso
     log "3. Inspecting ISO9660 filesystem and boot catalog with xorriso..."
     local iso_list_file="${LOG_DIR}/iso-contents.txt"
-    xorriso -indev "${ISO_PATH}" -find / > "${iso_list_file}" 2>/dev/null || true
+    xorriso -indev "${ISO_PATH}" -find / > "${iso_list_file}"
     for req_path in "/boot/vmlinuz" "/boot/initrd.img" "/boot/grub/grub.cfg" "/live/filesystem.squashfs"; do
         if grep -qF "${req_path}" "${iso_list_file}"; then
             log "  [OK] Found ${req_path} inside ISO image"
@@ -54,6 +69,14 @@ main() {
             exit 1
         fi
     done
+
+    if [[ ${1:-} == --stable ]]; then
+        test ! -e "$DIST_DIR/chroot-rltv"
+        test ! -e "$SQUASHFS_PATH"
+        trap 'rm -f -- "$SQUASHFS_PATH"' EXIT
+        xorriso -osirrox on -indev "$ISO_PATH" -extract /live/filesystem.squashfs "$SQUASHFS_PATH"
+        unsquashfs -no-progress -d "$DIST_DIR/chroot-rltv" "$SQUASHFS_PATH"
+    fi
 
     # 4. Inspect SquashFS payload for RL TV OS components
     if [ -f "${SQUASHFS_PATH}" ] && command -v unsquashfs >/dev/null 2>&1; then
