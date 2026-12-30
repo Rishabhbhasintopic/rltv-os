@@ -87,13 +87,11 @@ The [OTA client](system/ota/rltv_ota_engine.py) checks the release manifest, ver
 
 The [1.6.3 release](https://github.com/Rishabhbhasintopic/rltv-os/releases/tag/v1.6.3) includes separate SHA-256 files for the installer and OTA archive. Verify the [installer ISO](docs/INSTALL.md#check-your-download) and the [OTA archive](https://github.com/Rishabhbhasintopic/rltv-os/releases/download/v1.6.3/rltv-os-1.6.3-amd64.tar.gz.sha256) against their respective checksums.
 
-## Automated builds
+## Automatic ISO releases
 
-[Build RLTV Stable](https://github.com/Rishabhbhasintopic/rltv-os/actions/workflows/build.yml) runs on pull requests to `main`, pushes to `main`, version tags and manual runs. The public source targets **1.6.3 Stable for AMD64 PCs**. HORIZON 2.0 and its Raspberry Pi images are separate.
+Each push to `main` triggers [Release RLTV ISO](https://github.com/Rishabhbhasintopic/rltv-os/actions/workflows/build.yml). One Linux runner builds the launcher and the Debian 13 AMD64 installer, checks the BIOS and UEFI boot entries and verifies the SHA-256 checksum.
 
-The launcher builds and runs its tests on Ubuntu, Windows and macOS with Node.js 22. Once all three pass, a Debian 13 AMD64 container uses the Linux bundle to create the ISO and unsigned OTA package. It checks both BIOS and UEFI boot entries, extracts the live filesystem and runs the system tests against the built image.
-
-For a test build, select **Run workflow** on `main` and open the completed run’s **Artifacts** section. ISO and unsigned OTA files with SHA-256 checksums remain available for three days on non-PR runs. CI has no release signing key and does not publish releases or deploy updates. Use [official releases](https://github.com/Rishabhbhasintopic/rltv-os/releases) for regular installs.
+Find the ISO and its checksum in [GitHub Releases](https://github.com/Rishabhbhasintopic/rltv-os/releases) under `iso-<version>-<short commit ID>`. These builds leave the Latest stable release and signed OTA channel unchanged. The public source is RLTV 1.6.3 for AMD64 PCs. HORIZON 2.0 and Raspberry Pi images are separate.
 
 ## Run the launcher locally
 
