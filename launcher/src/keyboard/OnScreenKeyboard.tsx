@@ -124,6 +124,9 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
           <div className="text-xs text-zinc-500">Arrows to move • OK to type • Back to close</div>
         </div>
 
+        {ssh && <div role="status" className="mb-3 text-sm font-semibold text-indigo-800">
+          Phone typing is off for SSH passwords. Use the arrows and OK on the TV keyboard.
+        </div>}
         <div className="flex items-center justify-between gap-4 mb-4 px-5 py-3 rounded-2xl bg-zinc-100/90 border border-zinc-200/80">
           <div className="flex-1 overflow-hidden">
             {value.length > 0 ? (
@@ -133,7 +136,7 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
               </div>
             ) : (
               <div data-testid="osk-input-preview" className="text-lg text-zinc-400">
-                {placeholder}
+                {ssh ? "Select keys below" : placeholder}
               </div>
             )}
           </div>
@@ -288,7 +291,7 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
             Space
           </button>
 
-          {!ssh && (
+          {!ssh && fieldType !== "text" && (
           <button
             type="button"
             data-focus-id="osk-key-search"

@@ -313,12 +313,24 @@ class RLTVSystemBridge {
     return this.ws?.readyState === 1;
   }
 
+  private localKeyboard = false;
+
+  public setLocalKeyboard(active: boolean): void {
+    this.localKeyboard = active;
+    if (this.ws?.readyState === 1) {
+      this.ws.send(JSON.stringify({type: "LOCAL_KEYBOARD", active}));
+    }
+  }
+
   public connectWebSocket(): void {
     if (typeof window === "undefined" || typeof WebSocket === "undefined" || isJsdom()) return;
     try {
       if (this.ws && (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)) return;
       this.ws = new WebSocket("ws://127.0.0.1:8765/ws");
-      this.ws.onopen = () => this.rawListeners.forEach(cb => cb({type:"LAUNCHER_SOCKET", online:true}));
+      this.ws.onopen = () => {
+        if (this.localKeyboard) this.setLocalKeyboard(true);
+        this.rawListeners.forEach(cb => cb({type:"LAUNCHER_SOCKET", online:true}));
+      };
       this.ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);

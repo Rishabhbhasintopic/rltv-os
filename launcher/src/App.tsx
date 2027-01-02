@@ -737,9 +737,6 @@ export const App: React.FC = () => {
     v11Bridge.getHomeConfig().then((res) => {
       if (res?.ok && res.config && before === saveQueue.current && !pendingSaves.current) setHomeConfig((prev) => ({ ...prev, ...res.config }));
     });
-    v11Bridge.getWeather().then((w) => {
-      if (w) setWeather(w);
-    });
     v11Bridge.getWatchlist().then((r) => {
       if (r) {
         setRecentActivity(r.recent || []);
@@ -764,28 +761,29 @@ export const App: React.FC = () => {
   }, [activeTab, searchQuery]);
 
   useEffect(() => {
-    if (!screensaverActive || homeConfig.screensaverMode !== "weather") return;
+    if (isStandaloneOsk) return;
     let current = true;
     const refresh = () => v11Bridge.getWeather().then(data => {
       if (current && data) setWeather(data);
     });
+    setWeather(null);
     void refresh();
     const interval = setInterval(refresh, 15 * 60 * 1000);
     return () => { current = false; clearInterval(interval); };
-  }, [screensaverActive, homeConfig.screensaverMode]);
+  }, [isStandaloneOsk, homeConfig.weatherCity, homeConfig.weatherLat, homeConfig.weatherLon, homeConfig.weatherUnits]);
 
   const handleSaveHomeConfig = useCallback((patch: Partial<HomeConfig>) => {
-    setHomeConfig((prev) => ({ ...prev, ...patch }));
+    const personal = patch.greetingName !== undefined || patch.weatherCity !== undefined;
+    // The forecast endpoint reads the saved coordinates. Wait for the write before refreshing.
+    if (!personal) setHomeConfig((prev) => ({ ...prev, ...patch }));
     pendingSaves.current += 1;
     saveQueue.current = saveQueue.current.then(async () => {
       const saved = await v11Bridge.saveHomeConfig(patch);
-      if (!saved?.ok) showToast("Settings offline · changes apply until restart");
-      else if (patch.appOrder) showToast(patch.appOrder.length ? "App order saved" : "Default order restored");
-      if (patch.weatherCity) {
-        v11Bridge.getWeather().then((w) => {
-          if (w) setWeather(w);
-        });
-      }
+      if (!saved?.ok) showToast(personal ? "Could not save. Please try again." : "Settings offline · changes apply until restart");
+      else if (personal) {
+        setHomeConfig(prev => ({ ...prev, ...patch }));
+        showToast(patch.weatherCity ? "Weather location saved" : "Greeting saved");
+      } else if (patch.appOrder) showToast(patch.appOrder.length ? "App order saved" : "Default order restored");
     }).catch(() => showToast("Could not save preferences")).finally(() => { pendingSaves.current -= 1; });
   }, [showToast]);
 
@@ -846,6 +844,20 @@ export const App: React.FC = () => {
     },
     [syncFocus]
   );
+
+  const enteringSsh = oskState.visible && oskState.fieldType === "ssh-password";
+  useEffect(() => {
+    if (!enteringSsh) return;
+    systemBridge.setLocalKeyboard(true);
+    return () => systemBridge.setLocalKeyboard(false);
+  }, [enteringSsh]);
+
+  // Each SSH step remounts the keyboard to discard the previous secret.
+  useEffect(() => {
+    if (enteringSsh && navRef.current.getActiveScope() === "osk") {
+      if (navRef.current.setFocus("osk-char-1-0")) syncFocus("osk-char-1-0");
+    }
+  }, [enteringSsh, oskState.label, syncFocus]);
 
   const closeOsk = useCallback(() => {
     setOskState((prev) => ({ ...prev, visible: false, initialValue: "",
@@ -1926,6 +1938,14 @@ export const App: React.FC = () => {
                     onCommit: current => setOskState({...start(current), visible:true})});
                 } else openOsk(start(""));
               }}
+              focusHomeControl={id => {
+                if (navRef.current.setFocus(id)) syncFocus(id);
+              }}
+              editHomeText={(label, initialValue, commit) =>
+                openOsk({label, initialValue, fieldType: "text", onCommit: text => {
+                  closeOsk();
+                  commit(text);
+                }})}
               onOpenPasswordKeyboard={(ssid, onSubmit) =>
                 openOsk({
                   label: `Wi-Fi Password — ${ssid}`,

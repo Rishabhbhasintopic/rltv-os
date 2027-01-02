@@ -48,7 +48,9 @@ DEFAULT_HOME_CONFIG: Dict[str, Any] = {
     "hiddenSections": [],
     "defaultStartupApp": "launcher",
     "resumeLastApp": False,
+    "greetingName": "",
     "weatherCity": "New Delhi",
+    "weatherRegion": "",
     "weatherLat": 28.6139,
     "weatherLon": 77.2090,
     "weatherUnits": "C",
@@ -115,6 +117,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
         "search_wl": search_wl,
         "perf_net": perf_net,
         "voice": voice,
+        "presence": presence,
     }
     app["rltv_v11"] = ctx
     manager.v11 = ctx
@@ -301,12 +304,33 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
         for k, options in PHONE_OPTIONS.items():
             if k in body and (type(body[k]) is not type(options[0]) or body[k] not in options):
                 return web.json_response({"ok": False, "error": "Invalid phone preference"}, status=400)
-        for k in DEFAULT_HOME_CONFIG:
-            if k in body:
-                db.set_kv("home", k, body[k])
+        for key, limit in (("greetingName", 48), ("weatherCity", 100), ("weatherRegion", 200)):
+            if key in body:
+                value = body[key]
+                if not isinstance(value, str) or len(value.strip()) > limit or not value.strip().isprintable():
+                    return web.json_response({"ok": False, "error": "Invalid " + key}, status=400)
+                body[key] = value.strip()
+        location = {"weatherCity", "weatherLat", "weatherLon"}
+        if (location | {"weatherRegion"}).intersection(body):
+            lat, lon = body.get("weatherLat"), body.get("weatherLon")
+            if (not body.get("weatherCity") or type(lat) not in (int, float) or not -90 <= lat <= 90
+                    or type(lon) not in (int, float) or not -180 <= lon <= 180):
+                return web.json_response({"ok": False, "error": "Choose a city with coordinates"}, status=400)
+            body.setdefault("weatherRegion", "")
+        db.set_many("home", {k: body[k] for k in DEFAULT_HOME_CONFIG if k in body})
         cfg = get_home_config()
         await manager.broadcast({"type": "HOME_CONFIG_CHANGE", "config": cfg})
         return web.json_response({"ok": True, "config": cfg})
+
+    async def handle_cities(request: web.Request) -> web.Response:
+        query = request.query.get("q", "").strip()
+        if not 2 <= len(query) <= 100 or not query.isprintable():
+            return web.json_response({"ok": False, "cities": []}, status=400)
+        try:
+            cities = await asyncio.to_thread(perf_net.find_cities, query)
+        except (OSError, ValueError, TypeError, AttributeError):
+            return web.json_response({"ok": False, "cities": []}, status=503)
+        return web.json_response({"ok": True, "cities": cities})
 
     async def handle_weather(request: web.Request) -> web.Response:
         cfg = get_home_config()
@@ -608,7 +632,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
         key = phones._digest(msg.data)
         try:
             await presence.online(key, ws)
-            await ws.send_str("ready")
+            await ws.send_str("local-keyboard" if presence.local_keyboards else "ready")
             async for _ in ws:
                 await ws.close(code=1008)
                 break
@@ -660,6 +684,8 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
             if (kind in ("status", "remote", "pointer", "keyboard", "voice_command", "cast_url")
                     and request.headers.get("X-RLTV-Presence") != "socket" and key not in presence.sockets):
                 await presence.online(key)
+        if kind == "keyboard" and presence.local_keyboards:
+            return web.json_response({"ok": False, "message": "Phone typing is off for SSH passwords. Use arrows and OK on the TV keyboard."}, status=409)
         if kind in ("pointer", "keyboard"):
             return await phone_input.handle(body)
         if kind == "status":
@@ -710,6 +736,7 @@ def register_v11_subsystems(app: web.Application, manager: Any, app_registry: Di
     app.router.add_get("/api/home/config", handle_home_config_get)
     app.router.add_post("/api/home/config", handle_home_config_post)
     app.router.add_get("/api/weather", handle_weather)
+    app.router.add_get("/api/weather/cities", handle_cities)
     app.router.add_get("/api/apps/managed", handle_managed_apps)
     app.router.add_post("/api/apps/{appId}/config", handle_app_config)
     app.router.add_post("/api/apps/{appId}/clear-cache", handle_app_clear_cache)

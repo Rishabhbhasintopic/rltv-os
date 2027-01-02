@@ -51,15 +51,19 @@ export interface PhoneSnapshot {
   };
 }
 
-export interface HomeConfig extends Partial<PhonePreferences> {
+export interface WeatherLocation {
+  weatherCity: string;
+  weatherRegion?: string;
+  weatherLat: number;
+  weatherLon: number;
+}
+
+export interface HomeConfig extends Partial<PhonePreferences>, WeatherLocation {
   appOrder: string[];
   sectionOrder: string[];
   hiddenSections: string[];
   defaultStartupApp: string;
   resumeLastApp: boolean;
-  weatherCity: string;
-  weatherLat: number;
-  weatherLon: number;
   weatherUnits: "C" | "F";
   ambient?: Partial<import("./ambient").AmbientSettings>;
   screensaverMode: ScreensaverMode;
@@ -267,6 +271,10 @@ export const v11Bridge = {
       "/api/home/config",
       { method: "POST", body: JSON.stringify(patch) },
       { ok: false, config: { ...DEFAULT_HOME_CONFIG, ...patch } }
+    ),
+  findCities: (query: string) =>
+    reqJson<{ ok: boolean; cities: WeatherLocation[] }>(
+      "/api/weather/cities?q=" + encodeURIComponent(query), undefined, { ok: false, cities: [] }
     ),
   getWeather: () =>
     reqJson<WeatherInfo>("/api/weather", undefined, {

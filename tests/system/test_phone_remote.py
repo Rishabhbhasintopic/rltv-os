@@ -336,3 +336,30 @@ def test_presence_expiry_without_polling(tmp_path):
         await presence.shutdown(None)
 
     asyncio.run(run())
+
+
+def test_ssh_keyboard_blocks_phone_text_and_recovers_on_disconnect(monkeypatch, tmp_path):
+    monkeypatch.setattr(rltv_v11_routes, "RLTVDatabase", lambda: RLTVDatabase(db_path=tmp_path / "test.db"))
+    monkeypatch.setenv("RLTV_STATE_DIR", str(tmp_path))
+
+    async def scenario():
+        app = rltv_app_manager.create_app()
+        monkeypatch.setattr(app["manager"], "get_telemetry", lambda: {"ipAddress": "192.0.2.8"})
+        async with TestClient(TestServer(app)) as c:
+            action = "/api/companion/action"
+            link = await (await c.get("/api/connectivity/phone")).json()
+            pair = await c.post(action, json={"kind": "pair", "ticket": urlsplit(link["url"]).fragment})
+            device = (await pair.json())["device"]
+            async with c.ws_connect(action, origin=str(c.make_url("/")).rstrip("/")) as phone:
+                await phone.send_str(device)
+                assert await phone.receive_str(timeout=2) == "ready"
+                async with c.ws_connect("/ws") as tv:
+                    for active in (True, False, True):
+                        await tv.send_json({"type": "LOCAL_KEYBOARD", "active": active})
+                        assert await phone.receive_str(timeout=2) == ("local-keyboard" if active else "ready")
+                    blocked = await c.post(action, headers={"X-RLTV-Device": device},
+                                           json={"kind": "keyboard", "op": "insert", "text": "test"})
+                    assert blocked.status == 409 and "SSH" in (await blocked.json())["message"]
+                assert await phone.receive_str(timeout=2) == "ready"
+
+    asyncio.run(scenario())

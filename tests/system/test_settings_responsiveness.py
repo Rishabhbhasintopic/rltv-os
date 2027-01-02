@@ -121,3 +121,55 @@ def test_ambient_preferences_survive_backend_restart(tmp_path, monkeypatch):
             assert (await (await client.get("/api/settings")).json())["screensaverTimeoutSeconds"] == 120
 
     asyncio.run(scenario())
+
+
+def test_personalization_persists_matching_forecast_and_city(tmp_path, monkeypatch):
+    import io
+    import json
+    import urllib.request
+    import rltv_v11_routes as routes
+    from rltv_database import RLTVDatabase
+
+    monkeypatch.setattr(routes, "RLTVDatabase", lambda: RLTVDatabase(db_path=tmp_path / "tv.db"))
+    monkeypatch.setattr(backend.UniversalAppAdapterManager, "_resolve_state_path", lambda _: tmp_path / "state.json")
+    calls = []
+
+    def fetch(url, timeout):
+        calls.append(url)
+        if "geocoding-api" in url:
+            if "Offline" in url:
+                raise TimeoutError()
+            data = {"results": [
+                dict(name="York", admin1="England", country="UK", latitude=54, longitude=-1),
+                dict(name="York", admin1="Pennsylvania", country="USA", latitude=39.96, longitude=-76.73),
+                dict(name="Invalid", latitude=91, longitude=0)
+            ]}
+        else:
+            data = {"current": {"temperature_2m": 17, "weather_code": 0}}
+        return io.BytesIO(json.dumps(data).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", fetch)
+
+    async def scenario():
+        path = "/api/home/config"
+        async with TestClient(TestServer(backend.create_app())) as c:
+            results = await (await c.get("/api/weather/cities?q=York")).json()
+            assert [city["weatherRegion"] for city in results["cities"]] == ["England, UK", "Pennsylvania, USA"]
+            selected = results["cities"][1]
+            response = await c.post(path, json={"greetingName": "  Priya  ", **selected})
+            assert (await response.json())["config"]["greetingName"] == "Priya"
+            for invalid in ({"weatherCity": "London"}, {**selected, "weatherLat": True},
+                            {**selected, "weatherLon": 182}, {"greetingName": ["bad"]}):
+                assert (await c.post(path, json=invalid)).status == 400
+            assert (await c.get("/api/weather/cities?q=Offline")).status == 503
+        async with TestClient(TestServer(backend.create_app())) as c:
+            cfg = (await (await c.get(path)).json())["config"]
+            assert cfg["greetingName"] == "Priya"
+            assert all(cfg[k] == v for k, v in selected.items())
+            assert (await (await c.get("/api/weather")).json())["city"] == "York"
+            assert "latitude=39.96&longitude=-76.73" in calls[-1]
+            response = await c.post(path, json={"greetingName": "", **selected, "weatherCity": "York City"})
+            assert (await response.json())["config"]["greetingName"] == ""
+            assert (await (await c.get("/api/weather")).json())["city"] == "York City"
+
+    asyncio.run(scenario())

@@ -1,6 +1,6 @@
 # RLTV OS phone remote
 
-The Dynamic Remote Capsule is available in **1.6.3 Stable**. In **Settings → Software Updates**, select **Stable**, check for updates, install 1.6.3 and restart. Refresh the remote page on your phone. To undo the update, select **Restore** for the previous snapshot and restart.
+The Dynamic Remote Capsule is available in **1.6.4 Stable**. In **Settings → Software Updates**, select **Stable**, check for updates, install 1.6.4 and restart. Refresh the remote page on your phone. To undo the update, select **Restore** for the previous snapshot and restart.
 
 ## Pair a phone
 
@@ -39,6 +39,12 @@ Select a text field on the TV or open the TV keyboard. On your phone, tap **Keyb
 The launcher and supported Chromium forms accept Unicode. Native player input uses a virtual US keyboard. Check that the player’s text field is active before sending. Embedded frames, protected fields and apps with their own keyboard controls may restrict typing. The remote cannot type into a device being mirrored.
 
 Use only a trusted LAN. The phone page uses local HTTP. Avoid sending passwords or other sensitive information. Web and launcher text is handed to the foreground receiver on the TV through a single-use local request. The WebSocket notification contains no typed text.
+
+## Enter an SSH password
+
+In **Settings → System → Remote Access**, select the password control. Phone typing pauses while the TV asks for your SSH password. Use the phone’s D-pad or a physical remote to highlight each character on the TV keyboard and press **OK**. When changing a password, enter the current one first. Enter the new password twice to confirm it.
+
+Phone typing resumes when you leave password entry. If you still see the old phone keyboard after updating, refresh the remote page.
 
 ## Pairing and recovery
 

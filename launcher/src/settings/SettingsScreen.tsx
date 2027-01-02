@@ -1,3 +1,4 @@
+import { EditHomeText, HomeLocation } from "./HomeLocation";
 import { CommunitySettingsPanel, LanguagePicker } from "./CommunitySettingsPanel";
 import { CommunityPreferences } from "../services/communityPreferences";
 import { translate } from "../services/translations";
@@ -149,6 +150,8 @@ interface SettingsScreenProps {
   onToggleMute: () => void;
   onRefreshTelemetry: () => void;
   onSshPassword: (needsCurrent: boolean, save: (current: string, password: string, confirm: string) => void) => void;
+  editHomeText: EditHomeText;
+  focusHomeControl: (id: string) => void;
   onOpenPasswordKeyboard: (ssid: string, onSubmit: (password: string) => void) => void;
   homeConfig?: HomeConfig;
   websites?: CustomWebsite[];
@@ -235,6 +238,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   navigationSounds,
   onToggleSounds,
   onRefreshTelemetry,
+  editHomeText,
+  focusHomeControl,
   onOpenPasswordKeyboard,
   onSshPassword,
   homeConfig = DEFAULT_HOME_CONFIG,
@@ -279,9 +284,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [cecMsg, setCecMsg] = useState<string>("");
   const [remoteDevices, setRemoteDevices] = useState<any[]>([]);
   const [remoteBatteries, setRemoteBatteries] = useState<any[]>([]);
-  const [weatherCityDraft, setWeatherCityDraft] = useState<string>(homeConfig.weatherCity || "New Delhi");
-  const [greetingDraft, setGreetingDraft] = useState<string>(homeConfig.greetingName || "Rishabh");
-
   const hardwareRequest = React.useRef(0);
   const refreshHardwareStatus = useCallback(async () => {
     const id = ++hardwareRequest.current;
@@ -954,6 +956,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             {communityPreferences && onChangeCommunityPreferences && (
               <CommunitySettingsPanel value={communityPreferences} onChange={onChangeCommunityPreferences}/>
             )}
+            <HomeLocation config={homeConfig} edit={editHomeText} focus={focusHomeControl}
+              save={onSaveHomeConfig} tile={tileBg}/>
             {/* Overscan Margin */}
             <div>
               <div className={`text-sm font-semibold mb-3 ${isDark ? "text-zinc-200" : "text-zinc-800"}`}>
@@ -964,7 +968,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <button
                     key={px}
                     type="button"
-                    data-focus-id={`display-overscan-${px}`}
+                    data-focus-id={`display-overscan-${px}`} data-focus-up="home-city"
                     data-focus-scope="root"
                     data-focus-row={17}
                     data-focus-col={idx + 1}
@@ -1082,54 +1086,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
             <Modes config={homeConfig} save={onSaveHomeConfig}/>
 
-            {/* Home Screen Layout & Weather Personalization */}
+            {/* Home Screen Layout */}
             <div data-testid="home-layout-card" className={`p-5 rounded-2xl border space-y-4 ${tileBg}`}>
               <div>
-                <div className="text-sm font-semibold">Home Screen Sections & Weather</div>
+                <div className="text-sm font-semibold">Home Screen Sections</div>
                 <div className={`text-xs mt-0.5 ${subCls}`}>
-                  Reorder or hide Home sections and set your greeting name and local weather city.
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className={`text-xs block mb-1 ${subCls}`}>Greeting Name</label>
-                  <div className="flex gap-2">
-                    <input
-                      value={greetingDraft}
-                      onChange={(e) => setGreetingDraft(e.target.value)}
-                      className="flex-1 px-3 py-1.5 rounded-xl bg-black/20 border border-white/15 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSaveHomeConfig({ greetingName: greetingDraft.trim() || "Rishabh" });
-                        onToast("Greeting name updated");
-                      }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${activePill}`}
-                    >
-                      Save
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <label className={`text-xs block mb-1 ${subCls}`}>Weather City</label>
-                  <div className="flex gap-2">
-                    <input
-                      value={weatherCityDraft}
-                      onChange={(e) => setWeatherCityDraft(e.target.value)}
-                      className="flex-1 px-3 py-1.5 rounded-xl bg-black/20 border border-white/15 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSaveHomeConfig({ weatherCity: weatherCityDraft.trim() || "New Delhi" });
-                        onToast("Weather city updated");
-                      }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${activePill}`}
-                    >
-                      Save
-                    </button>
-                  </div>
+                  Reorder or hide Home sections.
                 </div>
               </div>
               <div className="space-y-1.5">

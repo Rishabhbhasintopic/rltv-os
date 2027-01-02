@@ -12,6 +12,7 @@ export function CommunitySettingsPanel({ value, onChange }: Props) {
   const button = (label: string, pressed: boolean, row: number, col: number, action: () => void) => (
     <button key={label} type="button" className="display-preference-button" aria-pressed={pressed}
       data-focus-id={`community-${row}-${col}`} data-focus-scope="root"
+      data-focus-down={row === 16 ? "home-greeting" : undefined}
       data-focus-row={row} data-focus-col={col} onClick={action}>{t(label)}</button>
   );
   return (

@@ -256,10 +256,16 @@ class RLTVDatabase:
                 conn.close()
 
     def set_kv(self, namespace: str, key: str, value: Any) -> None:
+        self.set_many(namespace, {key: value})
+
+    def set_many(self, namespace: str, values: Dict[str, Any]) -> None:
+        """Commit a settings patch together, including all location fields."""
+        if not values:
+            return
         with self._lock:
             conn = self._connect()
             try:
-                conn.execute(
+                conn.executemany(
                     """
                     INSERT INTO kv_config (namespace, key, value_json, updated_at)
                     VALUES (?, ?, ?, ?)
@@ -267,7 +273,7 @@ class RLTVDatabase:
                         value_json = excluded.value_json,
                         updated_at = excluded.updated_at
                     """,
-                    (namespace, key, json.dumps(value), utc_now_iso()),
+                    [(namespace, k, json.dumps(v), utc_now_iso()) for k, v in values.items()],
                 )
                 conn.commit()
             finally:

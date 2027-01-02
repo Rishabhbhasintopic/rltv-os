@@ -180,8 +180,9 @@ footer button{gap:4px;font-size:12px}
 <p>Saved on this phone.</p>
 </div>
 <form id="keyboard" autocomplete="off" hidden>
-<p>Select a field on your TV, then type here. Use a trusted network. Avoid passwords over local HTTP.</p>
-<input id="typing" type="text" maxlength="512" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Type on TV" placeholder="Type on TV">
+<p id="keyboardHelp">Select a TV field first. Avoid passwords over local HTTP. For SSH passwords, use arrows and OK on the TV keyboard.</p>
+<p id="localKeyboard" role="status" hidden>Phone typing is off for SSH passwords. Close this panel and use the arrows and OK to select keys on your TV.</p>
+<input id="typing" type="text" aria-describedby="keyboardHelp" maxlength="512" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Type on TV" placeholder="Type on TV">
 <div class="type-actions"><button type="button" id="erase">Backspace</button><button type="button" id="enter">Enter</button><button class="primary">Send</button></div>
 </form>
 <form id="pair">
@@ -291,9 +292,17 @@ function watchPresence() {
   const ws = socket = new WebSocket(endpoint);
   const timeout = setTimeout(() => { if (socket === ws) ws.close(); }, 6000);
   ws.onopen = () => { if (socket === ws) ws.send(device); };
-  ws.onmessage = () => {
+  ws.onmessage = event => {
     clearTimeout(timeout);
     if (socket !== ws) return;
+    const local = event.data === "local-keyboard";
+    el("keyboardHelp").hidden = local;
+    el("localKeyboard").hidden = !local;
+    for (const control of el("keyboard").querySelectorAll("input,button")) control.disabled = local;
+    if (local) {
+      el("typing").value = "";
+      if (sheet.open && !el("keyboard").hidden) el("status").textContent = "";
+    }
     delay = 700;
     connection(true, tvName);
     if (sheet.open && !el("pair").hidden) sheet.close();
@@ -356,6 +365,7 @@ function send(payload, repeat = false) {
   if (payload.kind === "keyboard") keyboardPending = true;
   queue = queue.then(async () => {
     if (!connected || current !== generation || Date.now() - started > 1000) return;
+    if (payload.kind === "keyboard" && el("typing").disabled) return;
     const result = await post(payload);
     if (current !== generation) return;
     if (result.forbidden) { clearPair(); show("pair"); }
@@ -573,6 +583,7 @@ mode(read("rltv_swipe") === "mouse" ? 2 : read("rltv_swipe") === "yes" ? 1 : 0);
 
 function typeOnTV(op) {
   const input = el("typing");
+  if (input.disabled) return;
   if (op === "backspace" && input.value) {
     const end = input.selectionEnd, pos = input.selectionStart;
     const start = pos < end ? pos : pos - (Array.from(input.value.slice(0,pos)).pop()?.length || 0);

@@ -85,6 +85,7 @@ class PhonePresence:
         self.broadcast = broadcast
         self.grace = grace
         self.sockets = {}
+        self.local_keyboards = set()
         self.rows = {}
         self.pending = {}
         self.legacy = {}
@@ -93,6 +94,18 @@ class PhonePresence:
         self.timer = None
         self.last = None
         self.sequence = 0
+
+    async def set_local_keyboard(self, client, active):
+        """Only relay availability. A closed launcher cannot leave phones locked."""
+        previous = bool(self.local_keyboards)
+        if active:
+            self.local_keyboards.add(client)
+        else:
+            self.local_keyboards.discard(client)
+        if previous != bool(self.local_keyboards):
+            state = "local-keyboard" if self.local_keyboards else "ready"
+            await asyncio.gather(*(ws.send_str(state) for group in self.sockets.values()
+                                   for ws in group if not ws.closed), return_exceptions=True)
 
     def snapshot(self):
         active = set(self.sockets) | set(self.legacy)

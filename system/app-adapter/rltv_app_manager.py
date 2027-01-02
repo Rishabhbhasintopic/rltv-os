@@ -1781,9 +1781,14 @@ def create_app() -> web.Application:
             async for msg in ws:
                 if msg.type == web.WSMsgType.TEXT:
                     data = json.loads(msg.data)
-                    await manager.broadcast(data)
+                    if isinstance(data, dict) and data.get("type") == "LOCAL_KEYBOARD":
+                        await manager.v11["presence"].set_local_keyboard(ws, data.get("active") is True)
+                    else:
+                        await manager.broadcast(data)
         finally:
             manager.ws_clients.discard(ws)
+            # aiohttp may cancel a handler while closing the TV socket.
+            await asyncio.shield(manager.v11["presence"].set_local_keyboard(ws, False))
         return ws
 
     app.router.add_get("/api/health", handle_health)

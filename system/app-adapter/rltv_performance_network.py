@@ -293,8 +293,28 @@ class PerformanceAndNetworkService:
             },
         }
 
+    @staticmethod
+    def find_cities(query: str) -> list:
+        params = urllib.parse.urlencode({"name": query, "count": 8, "language": "en"})
+        with urllib.request.urlopen("https://geocoding-api.open-meteo.com/v1/search?" + params,
+                                    timeout=3.5) as response:
+            data = json.loads(response.read(262144))
+        results = []
+        for item in data.get("results", [])[:8]:
+            name = item.get("name")
+            lat, lon = item.get("latitude"), item.get("longitude")
+            if (not isinstance(name, str) or not name.strip() or len(name) > 100
+                    or type(lat) not in (float, int) or not -90 <= lat <= 90
+                    or type(lon) not in (float, int) or not -180 <= lon <= 180):
+                continue
+            region = ", ".join(dict.fromkeys(part for part in
+                (item.get("admin1"), item.get("country")) if isinstance(part, str) and part))
+            results.append({"weatherCity": name.strip(), "weatherRegion": region[:200],
+                            "weatherLat": lat, "weatherLon": lon})
+        return results
+
     def get_weather(self, city: str = "New Delhi", lat: float = 28.6139, lon: float = 77.2090, units: str = "C") -> Dict[str, Any]:
-        cache_key = f"{lat:.3f},{lon:.3f},{units}"
+        cache_key = (city, lat, lon, units)
         now = time.monotonic()
         if self._weather_cache.get("key") == cache_key and (now - self._weather_ts) < 900.0:
             return dict(self._weather_cache["data"])
